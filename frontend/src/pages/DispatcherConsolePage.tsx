@@ -52,6 +52,7 @@ export default function DispatcherConsolePage() {
               <p className="muted" style={{ fontSize: 12 }}>Start a scenario to enable these actions.</p>
             )}
           </div>
+          <CorroborationPanel />
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -64,7 +65,12 @@ export default function DispatcherConsolePage() {
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <AuthenticityRiskPanel />
           <CCTVPanel />
-          <CorroborationPanel />
+          <div className="card">
+            <h3>Location</h3>
+            <div className="location-map-placeholder">
+              <span className="muted">Map view - incident location will appear here when a scenario is active</span>
+            </div>
+          </div>
         </div>
       </div>
 

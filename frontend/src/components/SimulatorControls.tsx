@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "../api/store";
 import type { Scenario } from "../types/types";
 
@@ -15,13 +15,33 @@ export default function SimulatorControls() {
   const injectSegment = useAppStore((s) => s.injectSegment);
 
   const [injectText, setInjectText] = useState("");
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   const canInject = wsStatus === "connected";
+  const isScenarioActive = wsStatus !== "disconnected";
   const statusPill = useMemo(() => {
     if (wsStatus === "connected") return "Live";
     if (wsStatus === "connecting") return "Connecting…";
     return "Idle";
   }, [wsStatus]);
+  const formattedElapsed = useMemo(() => {
+    const minutes = Math.floor(elapsedSeconds / 60);
+    const seconds = elapsedSeconds % 60;
+    return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+  }, [elapsedSeconds]);
+
+  useEffect(() => {
+    if (!isScenarioActive) {
+      setElapsedSeconds(0);
+      return;
+    }
+
+    const timerId = window.setInterval(() => {
+      setElapsedSeconds((value) => value + 1);
+    }, 1000);
+
+    return () => window.clearInterval(timerId);
+  }, [isScenarioActive]);
 
   return (
     <div className="card simulator-card">
@@ -74,13 +94,17 @@ export default function SimulatorControls() {
           </button>
           <button
             type="button"
-            className="btn danger"
+            className="btn danger stop-btn"
             onClick={() => stop()}
             disabled={wsStatus === "disconnected"}
             title={wsStatus === "disconnected" ? "No active scenario" : "End the current call"}
           >
             Stop
           </button>
+          <span className={`pill scenario-timer ${isScenarioActive ? "live" : "idle"}`}>
+            <span className="muted">Timer</span>
+            <span className="mono">{formattedElapsed}</span>
+          </span>
         </div>
       </div>
 
