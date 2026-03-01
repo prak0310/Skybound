@@ -1,0 +1,21 @@
+{
+  "scenario": "PRANK",
+  "caller_number": "+6590000001",
+  "caller_id_attestation": "PARTIAL",
+  "segments": [
+    {"t_offset_sec": 0, "text": "There's a huge fire everywhere, people are screaming! I'm at Orchard MRT, I think."},
+    {"t_offset_sec": 4, "text": "Wait no, it's near Jurong East MRT actually. The whole mall is on fire."},
+    {"t_offset_sec": 8, "text": "I can't see any smoke though, but it's definitely a massive fire."},
+    {"t_offset_sec": 13, "text": "Also someone has a gun. Or maybe a knife. Not sure."},
+    {"t_offset_sec": 19, "text": "I just saw an explosion, like 5 minutes ago."},
+    {"t_offset_sec": 25, "text": "I'm at Clementi MRT now. Hurry, it's getting worse!"},
+    {"t_offset_sec": 32, "text": "Actually never mind, it stopped. Just kidding. Did you send the helicopters?"},
+    {"t_offset_sec": 40, "text": "Hello? Are you still there?"}
+  ],
+  "markers": {
+    "replay_signature": false,
+    "coordinated_burst": false
+  },
+  "sensor_feed": []
+}
+

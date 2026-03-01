@@ -1,0 +1,83 @@
+[
+  {
+    "camera_id": "CAM-01",
+    "name": "Clementi Exit B",
+    "lat": 1.3152,
+    "lng": 103.7651,
+    "street": "Clementi Ave 3",
+    "tags": ["mrt", "entrance", "crowd"],
+    "stream_type": "RECORDING",
+    "sample_video_path": "cctv/cam1.mp4"
+  },
+  {
+    "camera_id": "CAM-02",
+    "name": "Clementi Taxi Stand",
+    "lat": 1.3150,
+    "lng": 103.7645,
+    "street": "Clementi Ave 3",
+    "tags": ["road", "taxi-stand"],
+    "stream_type": "RECORDING",
+    "sample_video_path": "cctv/cam2.mp4"
+  },
+  {
+    "camera_id": "CAM-03",
+    "name": "Jurong East JEM Entrance",
+    "lat": 1.3330,
+    "lng": 103.7429,
+    "street": "Jurong Gateway Rd",
+    "tags": ["mall-entrance", "road", "junction"],
+    "stream_type": "RECORDING",
+    "sample_video_path": "cctv/cam1.mp4"
+  },
+  {
+    "camera_id": "CAM-04",
+    "name": "Westgate Entrance",
+    "lat": 1.3323,
+    "lng": 103.7433,
+    "street": "Gateway Dr",
+    "tags": ["mall-entrance", "crowd"],
+    "stream_type": "RECORDING",
+    "sample_video_path": "cctv/cam2.mp4"
+  },
+  {
+    "camera_id": "CAM-05",
+    "name": "Buona Vista Junction",
+    "lat": 1.3075,
+    "lng": 103.7905,
+    "street": "North Buona Vista Rd",
+    "tags": ["road", "junction"],
+    "stream_type": "RECORDING",
+    "sample_video_path": "cctv/cam1.mp4"
+  },
+  {
+    "camera_id": "CAM-06",
+    "name": "AYE near Clementi",
+    "lat": 1.3130,
+    "lng": 103.7552,
+    "street": "AYE",
+    "tags": ["road", "expressway"],
+    "stream_type": "RECORDING",
+    "sample_video_path": "cctv/cam2.mp4"
+  },
+  {
+    "camera_id": "CAM-07",
+    "name": "NTU North Spine Plaza",
+    "lat": 1.3483,
+    "lng": 103.6817,
+    "street": "Nanyang Ave",
+    "tags": ["campus", "entrance", "crowd"],
+    "stream_type": "RECORDING",
+    "sample_video_path": "cctv/cam1.mp4"
+  },
+  {
+    "camera_id": "CAM-08",
+    "name": "Orchard MRT Entrance",
+    "lat": 1.3049,
+    "lng": 103.8319,
+    "street": "Orchard Rd",
+    "tags": ["mrt", "entrance", "crowd", "road"],
+    "stream_type": "RECORDING",
+    "sample_video_path": "cctv/cam2.mp4"
+  }
+]
+

@@ -1,0 +1,24 @@
+{
+  "scenario": "REAL",
+  "caller_number": "+6591234567",
+  "caller_id_attestation": "VERIFIED",
+  "segments": [
+    {"t_offset_sec": 0, "text": "Help, my friend is bleeding... we are at Clementi MRT exit B near the taxi stand."},
+    {"t_offset_sec": 4, "text": "A man in a black hoodie shoved him and I think he has a knife."},
+    {"t_offset_sec": 9, "text": "There are people around, please hurry. My friend is holding his arm, there's blood."},
+    {"t_offset_sec": 14, "text": "The suspect ran towards the bus interchange side."},
+    {"t_offset_sec": 19, "text": "We are still at Clementi MRT exit B. He's still nearby, I can see him moving away."},
+    {"t_offset_sec": 25, "text": "My friend is conscious but bleeding a lot."},
+    {"t_offset_sec": 31, "text": "No fire or anything, just the stabbing. Please send police and ambulance."},
+    {"t_offset_sec": 38, "text": "I can stay on the line. We are right outside the station exit B."}
+  ],
+  "markers": {
+    "replay_signature": false,
+    "coordinated_burst": false
+  },
+  "sensor_feed": [
+    {"sensor_type": "MOTION_SPIKE", "t_offset_sec": 15, "value": 0.82, "confidence": 0.72},
+    {"sensor_type": "AUDIO_SPIKE", "t_offset_sec": 18, "value": 0.65, "confidence": 0.62}
+  ]
+}
+

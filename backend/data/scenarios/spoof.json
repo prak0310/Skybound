@@ -1,0 +1,23 @@
+{
+  "scenario": "SPOOF",
+  "caller_number": "+6598888888",
+  "caller_id_attestation": "UNKNOWN",
+  "segments": [
+    {"t_offset_sec": 0, "text": "Emergency! There is a bomb and multiple shooters at Westgate Mall Entrance. People are dying."},
+    {"t_offset_sec": 4, "text": "The fire is spreading fast and the building is collapsing. Send everyone now."},
+    {"t_offset_sec": 9, "text": "I'm hearing alarms but I can't describe where I am. I am at Jurong East MRT... no, at Boon Lay MRT."},
+    {"t_offset_sec": 14, "text": "They have guns, knives, and maybe chemicals. It's coordinated."},
+    {"t_offset_sec": 20, "text": "I said it happened 5 minutes ago. 5 minutes ago. 5 minutes ago."},
+    {"t_offset_sec": 26, "text": "Do not trace this call. The attackers are everywhere."},
+    {"t_offset_sec": 33, "text": "The mall is on fire but I can't see smoke. Hurry."},
+    {"t_offset_sec": 41, "text": "I'm at Westgate Mall Entrance again. Hurry."}
+  ],
+  "markers": {
+    "replay_signature": true,
+    "coordinated_burst": true
+  },
+  "sensor_feed": [
+    {"sensor_type": "AUDIO_SPIKE", "t_offset_sec": 16, "value": 0.22, "confidence": 0.35}
+  ]
+}
+
