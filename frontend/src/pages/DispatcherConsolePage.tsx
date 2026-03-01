@@ -13,6 +13,7 @@ import { useAppStore } from "../api/store";
 
 export default function DispatcherConsolePage() {
   const sendControl = useAppStore((s) => s.sendControl);
+  const wsStatus = useAppStore((s) => s.wsStatus);
 
   return (
     <div className="container">

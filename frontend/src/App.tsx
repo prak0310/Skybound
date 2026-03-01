@@ -1,4 +1,4 @@
-import { NavLink, Route, Routes } from "react-router-dom";
+import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 import DispatcherConsolePage from "./pages/DispatcherConsolePage";
 import IncidentsListPage from "./pages/IncidentsListPage";
 import SettingsSimulatorPage from "./pages/SettingsSimulatorPage";
@@ -26,6 +26,7 @@ export default function App() {
 
       <Routes>
         <Route path="/" element={<DispatcherConsolePage />} />
+        <Route path="/home" element={<Navigate to="/" replace />} />
         <Route path="/incidents" element={<IncidentsListPage />} />
         <Route path="/settings" element={<SettingsSimulatorPage />} />
       </Routes>
