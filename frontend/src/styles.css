@@ -104,6 +104,26 @@ a { color: inherit; text-decoration: none; }
   border-color: rgba(252, 165, 165, 0.6) !important;
   box-shadow: 0 6px 18px rgba(239, 68, 68, 0.2) !important;
 }
+.scenario-timer {
+  min-width: 92px;
+  justify-content: center;
+  font-size: 12px;
+  padding: 6px 10px;
+  border-width: 1px;
+}
+.scenario-timer .mono {
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: var(--text);
+}
+.scenario-timer.live {
+  border-color: rgba(34, 197, 94, 0.45);
+  background: rgba(34, 197, 94, 0.14);
+}
+.scenario-timer.idle {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(15, 23, 42, 0.55);
+}
 .select-scenario { min-width: 220px; }
 .checkbox-pill { user-select: none; }
 .status-pill.status-connected { border-color: rgba(34,197,94,0.4); }
