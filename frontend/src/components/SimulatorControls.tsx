@@ -74,7 +74,7 @@ export default function SimulatorControls() {
           </button>
           <button
             type="button"
-            className="btn danger"
+            className="btn danger stop-btn"
             onClick={() => stop()}
             disabled={wsStatus === "disconnected"}
             title={wsStatus === "disconnected" ? "No active scenario" : "End the current call"}
