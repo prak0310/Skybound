@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime
-import os
 from pathlib import Path
 from typing import Any, Optional
 
@@ -62,7 +62,7 @@ def _startup() -> None:
     # Simple startup check for OpenAI configuration – live features rely on this.
     if not get_effective_api_key():
         # Do not log the key; just note that live features are disabled.
-        app.logger.warning("OPENAI_API_KEY not configured; live-call AI features will be disabled.")
+        logging.warning("OPENAI_API_KEY not configured; live-call AI features will be disabled.")
 
 
 @app.get("/api/incidents")
