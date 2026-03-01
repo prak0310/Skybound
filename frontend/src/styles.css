@@ -104,23 +104,29 @@ a { color: inherit; text-decoration: none; }
   border-color: rgba(252, 165, 165, 0.6) !important;
   box-shadow: 0 6px 18px rgba(239, 68, 68, 0.2) !important;
 }
-.scenario-timer {
-  min-width: 92px;
+.pill.scenario-timer {
+  min-width: 170px;
   justify-content: center;
-  font-size: 12px;
-  padding: 6px 10px;
-  border-width: 1px;
+  font-size: 17px;
+  padding: 14px 32px;
+  border-width: 2px;
+  border-radius: 12px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
 }
-.scenario-timer .mono {
+.pill.scenario-timer .mono,
+.pill.scenario-timer .muted {
+  font-size: 17px;
   font-weight: 700;
   letter-spacing: 0.4px;
+}
+.pill.scenario-timer .mono {
   color: var(--text);
 }
-.scenario-timer.live {
+.pill.scenario-timer.live {
   border-color: rgba(34, 197, 94, 0.45);
   background: rgba(34, 197, 94, 0.14);
 }
-.scenario-timer.idle {
+.pill.scenario-timer.idle {
   border-color: rgba(255, 255, 255, 0.16);
   background: rgba(15, 23, 42, 0.55);
 }
