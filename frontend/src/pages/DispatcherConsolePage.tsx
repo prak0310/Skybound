@@ -8,6 +8,7 @@ import DispatchRecommendationCard from "../components/DispatchRecommendationCard
 import AuthenticityRiskPanel from "../components/AuthenticityRiskPanel";
 import CCTVPanel from "../components/CCTVPanel";
 import CorroborationPanel from "../components/CorroborationPanel";
+import LocationPanel from "../components/LocationPanel";
 import AuditTimeline from "../components/AuditTimeline";
 import { useAppStore } from "../api/store";
 
@@ -65,12 +66,7 @@ export default function DispatcherConsolePage() {
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <AuthenticityRiskPanel />
           <CCTVPanel />
-          <div className="card">
-            <h3>Location</h3>
-            <div className="location-map-placeholder">
-              <span className="muted">Map view - incident location will appear here when a scenario is active</span>
-            </div>
-          </div>
+          <LocationPanel />
         </div>
       </div>
 
