@@ -24,17 +24,32 @@ export default function DispatcherConsolePage() {
           <SuggestedQuestionsPanel />
           <div className="card">
             <h3>Dispatcher Tools</h3>
-            <div className="row">
-              <button className="btn" onClick={() => sendControl({ type: "request_verification" })}>
+            <div className="row action-row">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => sendControl({ type: "request_verification" })}
+                disabled={wsStatus !== "connected"}
+                title={wsStatus !== "connected" ? "Start a scenario first" : undefined}
+              >
                 Request Verification
               </button>
-              <button className="btn" onClick={() => sendControl({ type: "dispatcher_note", text: "Caller calm; continuing to gather details." })}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => sendControl({ type: "dispatcher_note", text: "Caller calm; continuing to gather details." })}
+                disabled={wsStatus !== "connected"}
+                title={wsStatus !== "connected" ? "Start a scenario first" : undefined}
+              >
                 Add Note (demo)
               </button>
             </div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+            <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
               Notes and verification requests are logged and can increase scrutiny.
-            </div>
+            </p>
+            {wsStatus !== "connected" && (
+              <p className="muted" style={{ fontSize: 12 }}>Start a scenario to enable these actions.</p>
+            )}
           </div>
         </div>
 

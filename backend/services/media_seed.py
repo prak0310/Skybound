@@ -42,11 +42,37 @@ def ensure_sample_cctv_media(media_dir: Path) -> None:
     cctv_dir = media_dir / "cctv"
     cctv_dir.mkdir(parents=True, exist_ok=True)
 
-    b64 = _TINY_MP4_B64
-    b64 += "=" * (-len(b64) % 4)
-    payload = base64.b64decode(b64)
+    # Prefer generating a real 1-second black video with ffmpeg if available (playable in all browsers)
+    import subprocess
     for name in ["cam1.mp4", "cam2.mp4"]:
         p = cctv_dir / name
-        if not p.exists() or p.stat().st_size < 512:
-            p.write_bytes(payload)
+        if p.exists() and p.stat().st_size >= 1000:
+            continue
+        written = False
+        try:
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=black:s=320x240:d=1",
+                    "-t", "1", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-movflags", "+faststart",
+                    str(p),
+                ],
+                capture_output=True,
+                timeout=10,
+                check=True,
+            )
+            written = True
+        except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            pass
+
+        if not written:
+            # Fallback: embedded minimal MP4 (may show black or fail in some browsers)
+            b64 = _TINY_MP4_B64.replace("\n", "").replace(" ", "")
+            b64 += "=" * (-len(b64) % 4)
+            try:
+                payload = base64.b64decode(b64, validate=True)
+            except Exception:
+                payload = base64.b64decode(b64)
+            min_size = 600
+            if not p.exists() or p.stat().st_size < min_size:
+                p.write_bytes(payload)
 

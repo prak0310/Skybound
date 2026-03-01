@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useAppStore } from "../api/store";
 
 function fmtTs(s?: string) {
@@ -11,6 +11,7 @@ function fmtTs(s?: string) {
 export default function CCTVPanel() {
   const cctv = useAppStore((s) => s.cctv);
   const pinCamera = useAppStore((s) => s.pinCamera);
+  const [videoError, setVideoError] = useState(false);
 
   const selected = useMemo(
     () => cctv.nearby.find((c) => c.camera_id === cctv.selectedCameraId) || cctv.nearby[0],
@@ -23,7 +24,11 @@ export default function CCTVPanel() {
     <div className="card">
       <h3>CCTV Panel (simulated)</h3>
       {!cctv.triggered ? (
-        <div className="muted">Waiting for location confidence &gt; 70%…</div>
+        <div className="card-placeholder">
+          <span className="card-placeholder-icon">📹</span>
+          <p>Waiting for location confidence &gt; 70%…</p>
+          <p className="muted" style={{ fontSize: 12 }}>Nearby cameras will appear here once extraction has a confident location.</p>
+        </div>
       ) : (
         <>
           <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
@@ -39,12 +44,13 @@ export default function CCTVPanel() {
             </span>
           </div>
 
-          <div className="row" style={{ marginBottom: 10 }}>
+          <div className="row cctv-cam-buttons">
             {cctv.nearby.map((cam) => (
               <button
                 key={cam.camera_id}
+                type="button"
                 className="btn"
-                onClick={() => pinCamera(cam.camera_id)}
+                onClick={() => { setVideoError(false); pinCamera(cam.camera_id); }}
                 style={{
                   borderColor:
                     cam.camera_id === (cctv.selectedCameraId || selected?.camera_id)
@@ -64,9 +70,25 @@ export default function CCTVPanel() {
           </div>
 
           {videoSrc ? (
-            <video key={videoSrc} src={videoSrc} controls />
+            videoError ? (
+              <div className="card-placeholder">
+                <span className="card-placeholder-icon">⚠️</span>
+                <p>Simulated feed – clip unavailable</p>
+                <p className="muted" style={{ fontSize: 12 }}>Place a real MP4 in backend/media/cctv/ for demo video.</p>
+              </div>
+            ) : (
+              <video
+                key={videoSrc}
+                src={videoSrc}
+                controls
+                onError={() => setVideoError(true)}
+              />
+            )
           ) : (
-            <div className="muted">No sample clip available for this camera.</div>
+            <div className="card-placeholder">
+              <span className="card-placeholder-icon">📹</span>
+              <p className="muted">No sample clip for this camera.</p>
+            </div>
           )}
         </>
       )}

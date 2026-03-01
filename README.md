@@ -6,14 +6,14 @@ Offline-first demo web app to assist 911/999 dispatchers during a live emergency
 - **Backend**: Python FastAPI + SQLite (SQLModel)
 - **Real-time**: WebSocket streaming (`/ws/call/{call_session_id}`)
 - **AI/Logic**: deterministic heuristics (extraction, dispatch recommendation, authenticity risk)
-- **Media**: simulated CCTV clips served locally from `backend/media/` (auto-generated if missing)
+- **Media**: simulated CCTV clips served locally from `backend/media/` (auto-generated if missing). For playable video, install [ffmpeg](https://ffmpeg.org/) so the backend can generate 1-second placeholder clips; otherwise a minimal embedded file is used (may appear empty in some browsers).
 
 ## Quickstart (two terminals)
 
 ### Backend
 
 ```bash
-cd SignalSanctum/backend
+cd Skybound/backend
 python -m venv .venv
 .\.venv\Scripts\activate
 pip install -r requirements.txt
@@ -23,12 +23,14 @@ python -m uvicorn main:app --reload --port 8000
 ### Frontend
 
 ```bash
-cd SignalSanctum/frontend
+cd Skybound/frontend
 npm install
 npm run dev
 ```
 
 Open `http://localhost:5173`.
+
+**CCTV clips:** If videos appear empty, install [ffmpeg](https://ffmpeg.org/) and delete `backend/media/cctv/cam1.mp4` and `cam2.mp4`, then restart the backend so it can generate playable placeholders.
 
 ## Demo flow
 

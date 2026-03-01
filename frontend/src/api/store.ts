@@ -152,21 +152,36 @@ export const useAppStore = create<State>((set, get) => ({
   dispatchAction: async (action, payload) => {
     const incidentId = get().incidentId;
     if (!incidentId) return;
-    await apiJson(`/api/incidents/${encodeURIComponent(incidentId)}/action`, {
-      method: "POST",
-      body: JSON.stringify({ action, payload: payload || {} }),
-    });
-    set((s) => ({
-      audit: [
-        ...s.audit,
-        {
-          timestamp: new Date().toISOString(),
-          actor: "DISPATCHER",
-          event_type: `ACTION_${action}`,
-          details: payload || {},
-        },
-      ],
-    }));
+    try {
+      await apiJson(`/api/incidents/${encodeURIComponent(incidentId)}/action`, {
+        method: "POST",
+        body: JSON.stringify({ action, payload: payload || {} }),
+      });
+      set((s) => ({
+        audit: [
+          ...s.audit,
+          {
+            timestamp: new Date().toISOString(),
+            actor: "DISPATCHER",
+            event_type: `ACTION_${action}`,
+            details: payload || {},
+          },
+        ],
+      }));
+    } catch (err) {
+      console.error("Dispatch action failed:", err);
+      set((s) => ({
+        audit: [
+          ...s.audit,
+          {
+            timestamp: new Date().toISOString(),
+            actor: "SYSTEM",
+            event_type: "ACTION_ERROR",
+            details: { action, error: String(err) },
+          },
+        ],
+      }));
+    }
   },
 
   fetchIncidents: async () => {

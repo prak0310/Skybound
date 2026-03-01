@@ -63,6 +63,23 @@ a { color: inherit; text-decoration: none; }
   box-shadow: 0 0 0 3px rgba(96,165,250,0.12);
 }
 
+.simulator-card { padding: 14px 16px; }
+.simulator-row {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+}
+.simulator-options { flex-wrap: wrap; gap: 10px; align-items: center; }
+.simulator-actions { gap: 10px; }
+.start-btn { font-weight: 600; padding: 10px 18px; }
+.select-scenario { min-width: 220px; }
+.checkbox-pill { user-select: none; }
+.status-pill.status-connected { border-color: rgba(34,197,94,0.4); }
+.status-pill.status-connecting { border-color: rgba(245,158,11,0.4); }
+.inject-row { margin-top: 12px; gap: 10px; flex-wrap: wrap; }
+.inject-input { min-width: 0; }
+
 .container {
   padding: 14px 16px;
   display: flex;
@@ -92,18 +109,60 @@ a { color: inherit; text-decoration: none; }
   letter-spacing: 0.2px;
 }
 
+.card-placeholder {
+  padding: 24px 16px;
+  text-align: center;
+  background: rgba(0, 0, 0, 0.2);
+  border-radius: 12px;
+  border: 1px dashed var(--border);
+}
+.card-placeholder p { margin: 6px 0 0 0; }
+.card-placeholder p:first-of-type { margin-top: 0; }
+.card-placeholder-icon {
+  font-size: 28px;
+  display: block;
+  margin-bottom: 8px;
+  opacity: 0.8;
+}
+
+.action-row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.action-row .btn {
+  min-height: 36px;
+}
+
+.cctv-cam-buttons {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.cctv-cam-buttons .btn {
+  min-width: 120px;
+  text-align: left;
+}
+
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 
 .btn {
-  padding: 8px 10px;
+  padding: 8px 14px;
   border-radius: 10px;
   border: 1px solid var(--border);
   background: rgba(15, 23, 42, 0.55);
   color: var(--text);
   cursor: pointer;
+  font-size: 13px;
+  transition: border-color 0.15s, background 0.15s;
+}
+.btn:hover:not(:disabled) {
+  background: rgba(15, 23, 42, 0.85);
+  border-color: rgba(255, 255, 255, 0.18);
 }
 .btn.primary { border-color: rgba(96,165,250,0.45); }
+.btn.primary:hover:not(:disabled) { background: rgba(96,165,250,0.15); }
 .btn.danger { border-color: rgba(239,68,68,0.45); }
+.btn.danger:hover:not(:disabled) { background: rgba(239,68,68,0.12); }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
 
 .pill {

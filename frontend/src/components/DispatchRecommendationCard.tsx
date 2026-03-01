@@ -1,17 +1,23 @@
 import { useAppStore } from "../api/store";
 
 export default function DispatchRecommendationCard() {
+  const incidentId = useAppStore((s) => s.incidentId);
+  const wsStatus = useAppStore((s) => s.wsStatus);
   const rec = useAppStore((s) => s.dispatchRec);
   const dispatchAction = useAppStore((s) => s.dispatchAction);
 
   const units = rec?.units || [];
   const reasoning = rec?.reasoning || [];
+  const canAct = Boolean(incidentId) && wsStatus === "connected";
 
   return (
     <div className="card">
       <h3>Recommended Dispatch</h3>
       {units.length === 0 ? (
-        <div className="muted">Waiting for extraction…</div>
+        <div className="card-placeholder">
+          <p className="muted">Waiting for extraction…</p>
+          <p className="muted" style={{ fontSize: 12 }}>Start a scenario and wait for transcript to be processed.</p>
+        </div>
       ) : (
         <>
           <div className="row" style={{ marginBottom: 8 }}>
@@ -31,23 +37,58 @@ export default function DispatchRecommendationCard() {
               </li>
             ))}
           </ul>
-          <div className="row" style={{ marginTop: 10 }}>
-            <button className="btn" onClick={() => dispatchAction("ACKNOWLEDGE")}>
+          <div className="row action-row" style={{ marginTop: 10 }}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => dispatchAction("ACKNOWLEDGE")}
+              disabled={!canAct}
+              title={!canAct ? "Start a scenario first and keep it running" : undefined}
+            >
               Acknowledge
             </button>
-            <button className="btn primary" onClick={() => dispatchAction("DISPATCH", { units })}>
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => dispatchAction("DISPATCH", { units })}
+              disabled={!canAct}
+              title={!canAct ? "Start a scenario first" : undefined}
+            >
               Dispatch Units
             </button>
-            <button className="btn" onClick={() => dispatchAction("MARK_VERIFIED")}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => dispatchAction("MARK_VERIFIED")}
+              disabled={!canAct}
+              title={!canAct ? "Start a scenario first" : undefined}
+            >
               Mark Verified
             </button>
-            <button className="btn danger" onClick={() => dispatchAction("MARK_SUSPICIOUS")}>
+            <button
+              type="button"
+              className="btn danger"
+              onClick={() => dispatchAction("MARK_SUSPICIOUS")}
+              disabled={!canAct}
+              title={!canAct ? "Start a scenario first" : undefined}
+            >
               Mark Suspicious
             </button>
-            <button className="btn" onClick={() => dispatchAction("RESOLVE")}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => dispatchAction("RESOLVE")}
+              disabled={!canAct}
+              title={!canAct ? "Start a scenario first" : undefined}
+            >
               Resolve
             </button>
           </div>
+          {!canAct && (
+            <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+              Buttons require an active scenario (Start Scenario → keep connection open).
+            </p>
+          )}
         </>
       )}
     </div>

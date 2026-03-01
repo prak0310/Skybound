@@ -24,25 +24,26 @@ export default function SimulatorControls() {
   }, [wsStatus]);
 
   return (
-    <div className="card">
+    <div className="card simulator-card">
       <h3>Simulator</h3>
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <div className="row">
-          <span className="pill">
+      <div className="row simulator-row">
+        <div className="row simulator-options">
+          <span className={`pill status-pill status-${wsStatus}`}>
             <span className="muted">Status</span>
             <span className="mono">{statusPill}</span>
           </span>
           <select
-            className="btn"
+            className="btn select-scenario"
             value={scenario}
             onChange={(e) => setScenario(e.target.value as Scenario)}
             disabled={wsStatus !== "disconnected"}
+            title={wsStatus !== "disconnected" ? "Stop scenario to change" : undefined}
           >
             <option value="REAL">REAL (consistent + corroborated)</option>
             <option value="PRANK">PRANK (inconsistent + history)</option>
             <option value="SPOOF">SPOOF (metadata/audio anomalies)</option>
           </select>
-          <label className="pill" style={{ cursor: "pointer" }}>
+          <label className="pill checkbox-pill" style={{ cursor: wsStatus === "disconnected" ? "pointer" : "not-allowed" }}>
             <input
               type="checkbox"
               checked={sensorFeed}
@@ -51,7 +52,7 @@ export default function SimulatorControls() {
             />
             <span>Sensor feed</span>
           </label>
-          <label className="pill" style={{ cursor: "pointer" }}>
+          <label className="pill checkbox-pill" style={{ cursor: wsStatus === "disconnected" ? "pointer" : "not-allowed" }}>
             <input
               type="checkbox"
               checked={cctvAvail}
@@ -61,32 +62,47 @@ export default function SimulatorControls() {
             <span>CCTV</span>
           </label>
         </div>
-        <div className="row">
-          <button className="btn primary" onClick={() => start()} disabled={wsStatus !== "disconnected"}>
+        <div className="row simulator-actions">
+          <button
+            type="button"
+            className="btn primary start-btn"
+            onClick={() => start()}
+            disabled={wsStatus !== "disconnected"}
+            title={wsStatus !== "disconnected" ? "Stop current scenario first" : "Start a simulated call"}
+          >
             Start Scenario
           </button>
-          <button className="btn danger" onClick={() => stop()} disabled={wsStatus === "disconnected"}>
+          <button
+            type="button"
+            className="btn danger"
+            onClick={() => stop()}
+            disabled={wsStatus === "disconnected"}
+            title={wsStatus === "disconnected" ? "No active scenario" : "End the current call"}
+          >
             Stop
           </button>
         </div>
       </div>
 
-      <div className="row" style={{ marginTop: 10 }}>
+      <div className="row inject-row">
         <input
-          className="btn"
+          className="btn inject-input"
           style={{ flex: 1, minWidth: 260 }}
           placeholder="Inject transcript segment (e.g., 'Suspect now heading towards taxi stand')"
           value={injectText}
           onChange={(e) => setInjectText(e.target.value)}
           disabled={!canInject}
+          onKeyDown={(e) => e.key === "Enter" && canInject && injectText.trim() && (injectSegment(injectText.trim()), setInjectText(""))}
         />
         <button
+          type="button"
           className="btn"
           disabled={!canInject || injectText.trim().length === 0}
           onClick={() => {
             injectSegment(injectText.trim());
             setInjectText("");
           }}
+          title={!canInject ? "Start a scenario to inject text" : undefined}
         >
           Inject
         </button>
