@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import os
 from pathlib import Path
 from typing import Any, Optional
 
@@ -24,6 +25,7 @@ from services.cctv import haversine_m
 from services.media_seed import ensure_sample_cctv_media
 from services.seed import seed_cameras
 from services.simulator import SimulatorManager
+from services.llm import get_effective_api_key, set_runtime_api_key
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -57,6 +59,11 @@ def _startup() -> None:
     with session_scope() as session:
         seed_cameras(session, DATA_DIR)
 
+    # Simple startup check for OpenAI configuration – live features rely on this.
+    if not get_effective_api_key():
+        # Do not log the key; just note that live features are disabled.
+        app.logger.warning("OPENAI_API_KEY not configured; live-call AI features will be disabled.")
+
 
 @app.get("/api/incidents")
 def list_incidents(session: Session = Depends(get_session)) -> list[Incident]:
@@ -75,6 +82,38 @@ def get_incident(incident_id: str, session: Session = Depends(get_session)) -> d
         select(AuditEvent).where(AuditEvent.incident_id == incident_id).order_by(AuditEvent.timestamp.desc())
     ).all()
     return {"incident": inc, "call_sessions": calls, "audit_events": list(reversed(audits[-200:]))}
+
+
+@app.get("/api/settings")
+def get_settings() -> dict[str, Any]:
+    """
+    Lightweight settings probe for the frontend.
+
+    Returns whether an OpenAI API key is configured (env or in‑memory override).
+    Never returns or logs the actual key.
+    """
+    return {"openaiConfigured": bool(get_effective_api_key())}
+
+
+@app.post("/api/settings/key")
+def set_settings_key(body: dict[str, str]) -> dict[str, Any]:
+    """
+    Accept an OpenAI API key from the UI and store it in memory only.
+
+    The key is:
+    - validated to look like an OpenAI key (starts with \"sk-\")
+    - stored only in process memory via services.llm.set_runtime_api_key
+    - never logged or written to disk
+    """
+    api_key = str(body.get("apiKey") or "").strip()
+    if not api_key:
+        raise HTTPException(status_code=400, detail="apiKey is required")
+    if not api_key.startswith("sk-"):
+        raise HTTPException(status_code=400, detail="apiKey must look like an OpenAI key (start with 'sk-').")
+
+    # Store in memory for this process only.
+    set_runtime_api_key(api_key)
+    return {"openaiConfigured": True}
 
 
 @app.get("/api/incidents/{incident_id}/audit")
