@@ -12,8 +12,6 @@ previous_risk     = "LOW"
 previous_distress = "LOW"
 known_facts       = "None so far"
 
-# ── Incoming transcript line ─────────────────────────────────
-new_line = "There is smoke coming from the kitchen and it is spreading fast"
 
 # ── Build the prompt ─────────────────────────────────────────
 prompt = f"""You are a real-time emergency call monitoring agent.
