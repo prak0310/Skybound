@@ -124,32 +124,31 @@ parsed = json.loads(raw)
 
 # ── Pretty print ─────────────────────────────────────────────
 print("\n" + "="*50)
-print("  🚨 EMERGENCY CALL ANALYSIS")
+print(" EMERGENCY CALL ANALYSIS")
 print("="*50)
 print(f"  Risk Level:  {parsed['incident_risk_level']}")
 print(f"  Distress:    {parsed['distress_level']}")
 print(f"  Escalation:  {parsed['escalation_recommendation']}")
 
-print("\n📍 Extracted Entities:")
+print("Extracted Entities:")
 for key, val in parsed["extracted_entities"].items():
     if val:
         print(f"  {key.capitalize():<12} {val}")
 
-print("\n📋 Known Facts:")
+print("Known Facts:")
 for fact in parsed["updated_known_facts"]:
     print(f"  • {fact}")
 
-print("\n❓ Missing Information:")
+print("Missing Information:")
 for item in parsed["new_missing_information"]:
     print(f"  • {item}")
 
-print("\n💬 Suggested Questions:")
+print("Suggested Questions:")
 for q in parsed["suggested_questions"]:
     print(f"  → {q}")
 
 print("="*50 + "\n")
 
-# ── Update state for next line ───────────────────────────────
 previous_risk     = parsed["incident_risk_level"]
 previous_distress = parsed["distress_level"]
 known_facts       = "\n".join(f"- {f}" for f in parsed["updated_known_facts"])
