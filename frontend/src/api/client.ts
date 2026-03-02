@@ -1,10 +1,22 @@
 import type { Scenario, SimStartResponse } from "../types/types";
+import { auth } from "../firebase";
 
 export async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const user = auth.currentUser;
+  let token: string | undefined;
+  if (user) {
+    try {
+      token = await user.getIdToken();
+    } catch {
+      token = undefined;
+    }
+  }
+
   const res = await fetch(path, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init?.headers || {}),
     },
   });

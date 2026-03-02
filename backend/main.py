@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 from sqlmodel import Session, select
 
 from db import get_session, init_db
+from firebase_auth import verify_firebase_token
 from models import (
     AuditActor,
     AuditEvent,
@@ -64,6 +65,22 @@ def _startup() -> None:
     if not get_effective_api_key():
         # Do not log the key; just note that live features are disabled.
         logging.warning("OPENAI_API_KEY not configured; live-call AI features will be disabled.")
+
+
+@app.get("/api/me")
+def get_current_user(user=Depends(verify_firebase_token)) -> dict[str, Any]:
+    """
+    Return information about the currently authenticated Firebase user.
+
+    The frontend should include a Firebase ID token in:
+        Authorization: Bearer <token>
+    """
+    return {
+        "uid": user.get("uid"),
+        "email": user.get("email"),
+        "name": user.get("name"),
+        "claims": user,
+    }
 
 
 @app.get("/api/incidents")
