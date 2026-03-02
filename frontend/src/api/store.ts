@@ -1,6 +1,6 @@
 import { create } from "zustand";
-import type { CCTVNearbyCamera, IncidentRow, IncidentUpdate, Scenario } from "../types/types";
-import { apiJson, startScenario, stopScenario } from "./client";
+import type { CCTVNearbyCamera, IncidentRow, IncidentUpdate, Scenario, LiveAnalysis } from "../types/types";
+import { apiJson } from "./client";
 
 type AuditItem = NonNullable<IncidentUpdate["audit_event"]>;
 type WsStatus = "disconnected" | "connecting" | "connected";
@@ -51,9 +51,85 @@ type State = {
   fetchIncidents: () => Promise<IncidentRow[]>;
 };
 
-function callWsUrl(callSessionId: string): string {
+function transcriptionWsUrl(): string {
   const proto = window.location.protocol === "https:" ? "wss" : "ws";
-  return `${proto}://${window.location.host}/ws/call/${encodeURIComponent(callSessionId)}`;
+  return `${proto}://${window.location.host}/ws/transcription`;
+}
+
+type MicRuntime = {
+  stream: MediaStream;
+  audioContext: AudioContext;
+  sourceNode: MediaStreamAudioSourceNode;
+  processorNode: ScriptProcessorNode;
+  sinkNode: GainNode;
+};
+
+let micRuntime: MicRuntime | undefined;
+
+function float32ToBase64PCM(chunk: Float32Array): string {
+  const pcm = new Int16Array(chunk.length);
+  for (let i = 0; i < chunk.length; i += 1) {
+    const sample = Math.max(-1, Math.min(1, chunk[i] ?? 0));
+    pcm[i] = sample < 0 ? sample * 32768 : sample * 32767;
+  }
+  const bytes = new Uint8Array(pcm.buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i] ?? 0);
+  }
+  return btoa(binary);
+}
+
+async function startMicCapture(ws: WebSocket): Promise<void> {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: {
+      channelCount: 1,
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    },
+    video: false,
+  });
+  const audioContext = new AudioContext({ sampleRate: 24_000 });
+  const sourceNode = audioContext.createMediaStreamSource(stream);
+  const processorNode = audioContext.createScriptProcessor(2048, 1, 1);
+  const sinkNode = audioContext.createGain();
+  sinkNode.gain.value = 0;
+
+  processorNode.onaudioprocess = (event) => {
+    if (ws.readyState !== WebSocket.OPEN) return;
+    const input = event.inputBuffer.getChannelData(0);
+    if (!input || input.length === 0) return;
+    ws.send(
+      JSON.stringify({
+        type: "audio_chunk",
+        audio: float32ToBase64PCM(input),
+      }),
+    );
+  };
+
+  sourceNode.connect(processorNode);
+  processorNode.connect(sinkNode);
+  sinkNode.connect(audioContext.destination);
+
+  micRuntime = {
+    stream,
+    audioContext,
+    sourceNode,
+    processorNode,
+    sinkNode,
+  };
+}
+
+async function stopMicCapture(): Promise<void> {
+  if (!micRuntime) return;
+  micRuntime.processorNode.onaudioprocess = null;
+  micRuntime.sourceNode.disconnect();
+  micRuntime.processorNode.disconnect();
+  micRuntime.sinkNode.disconnect();
+  micRuntime.stream.getTracks().forEach((track) => track.stop());
+  await micRuntime.audioContext.close().catch(() => undefined);
+  micRuntime = undefined;
 }
 
 export const useAppStore = create<State>((set, get) => ({
@@ -74,9 +150,6 @@ export const useAppStore = create<State>((set, get) => ({
   audit: [],
 
   start: async () => {
-    const { scenario, sensor_feed_available, cctv_available, wsStatus } = get();
-    if (wsStatus !== "disconnected") return;
-
     set({
       wsStatus: "connecting",
       transcriptionStartedAt: undefined,
@@ -93,135 +166,133 @@ export const useAppStore = create<State>((set, get) => ({
       audit: [],
     });
 
-    try {
-      const resp = await startScenario({
-        scenario,
-        sensor_feed_available,
-        cctv_available,
-      });
-
-      const { incident_id, call_session_id, started_at } = resp;
-      const ws = new WebSocket(callWsUrl(call_session_id));
-
-      ws.onopen = () => {
+    const ws = new WebSocket(transcriptionWsUrl());
+    ws.onopen = () => {
+      set({ wsStatus: "connected", transcriptionStartedAt: new Date().toISOString() });
+      ws.send(JSON.stringify({ type: "start" }));
+      void startMicCapture(ws).catch(async (err) => {
+        await stopMicCapture();
         set({
-          wsStatus: "connected",
-          transcriptionStartedAt: started_at,
-          incidentId: incident_id,
-          callSessionId: call_session_id,
+          wsStatus: "disconnected",
+          ws: undefined,
+          audit: [
+            ...get().audit,
+            {
+              timestamp: new Date().toISOString(),
+              actor: "SYSTEM",
+              event_type: "MIC_ERROR",
+              details: { error: String(err) },
+            },
+          ],
         });
-      };
-
-      ws.onclose = () => {
-        set({ wsStatus: "disconnected", ws: undefined });
-      };
-
-      ws.onerror = () => {
-        set({ wsStatus: "disconnected", ws: undefined });
-      };
-
-      ws.onmessage = (ev) => {
-        let msg: IncidentUpdate;
-        try {
-          msg = JSON.parse(ev.data) as IncidentUpdate;
-        } catch {
-          return;
-        }
-        if (msg.type !== "incident_update") return;
-
-        set((s) => {
-          const nextTranscript =
-            msg.transcript_segment && msg.transcript_segment.text
-              ? [
-                  ...s.transcript,
-                  {
-                    t_offset_sec: msg.transcript_segment.t_offset_sec ?? 0,
-                    text: msg.transcript_segment.text,
-                    ts_iso: msg.now,
-                  },
-                ]
-              : s.transcript;
-
-          const nextCctv = msg.cctv
-            ? {
-                triggered: msg.cctv.triggered,
-                timeWindow: msg.cctv.time_window,
-                nearby: msg.cctv.nearby_cameras ?? [],
-                selectedCameraId: s.cctv.selectedCameraId,
-              }
-            : s.cctv;
-
-          const nextCorroboration = msg.corroboration
-            ? { score: msg.corroboration.score, signals: msg.corroboration.signals }
-            : s.corroboration;
-
-          const nextAudit = msg.audit_event ? [...s.audit, msg.audit_event] : s.audit;
-
-          return {
-            incidentId: msg.incident_id,
-            transcript: nextTranscript,
-            extraction: msg.extraction ?? s.extraction,
-            dispatchRec: msg.dispatch_recommendation ?? s.dispatchRec,
-            authenticity: msg.authenticity ?? s.authenticity,
-            questions: msg.questions ?? s.questions,
-            cctv: nextCctv,
-            corroboration: nextCorroboration,
-            audit: nextAudit,
-          };
-        });
-      };
-
-      set({ ws, incidentId: incident_id, callSessionId: call_session_id });
-    } catch (err) {
-      console.error("Failed to start scenario:", err);
-      set((s) => ({
-        wsStatus: "disconnected",
-        audit: [
-          ...s.audit,
-          {
-            timestamp: new Date().toISOString(),
-            actor: "SYSTEM",
-            event_type: "SCENARIO_ERROR",
-            details: { error: String(err) },
-          },
-        ],
-      }));
-    }
-  },
-
-  stop: async () => {
-    const { ws, callSessionId } = get();
-
-    if (callSessionId) {
+        if (ws.readyState === WebSocket.OPEN) ws.close();
+      });
+    };
+    ws.onclose = () => {
+      void stopMicCapture();
+      set({ wsStatus: "disconnected", ws: undefined, liveTranscript: "", transcriptionStartedAt: undefined });
+    };
+    ws.onerror = () => {
+      void stopMicCapture();
+      set({ wsStatus: "disconnected", ws: undefined, liveTranscript: "", transcriptionStartedAt: undefined });
+    };
+    ws.onmessage = (ev) => {
+      let msg: Record<string, unknown>;
       try {
-        await stopScenario(callSessionId);
-      } catch (err) {
-        console.error("Failed to stop scenario:", err);
+        msg = JSON.parse(ev.data) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+      const type = String(msg.type ?? "");
+      if (type === "transcription_delta") {
+        const text = typeof msg.text === "string" ? msg.text : "";
+        set({ liveTranscript: text });
+        return;
+      }
+      if (type === "transcription_completed") {
+        const transcriptText = typeof msg.transcript === "string" ? msg.transcript.trim() : "";
+        if (!transcriptText) return;
+        const t_offset_sec = Number.isFinite(Number(msg.t_offset_sec)) ? Number(msg.t_offset_sec) : 0;
+        const ts_iso = new Date().toISOString();
+        set((s) => ({
+          transcript: [...s.transcript, { t_offset_sec, text: transcriptText, ts_iso }],
+          liveTranscript: "",
+        }));
+
+        const transcriptFull = get()
+          .transcript.map((seg) => seg.text)
+          .join("\n")
+          .trim();
+        if (transcriptFull) {
+          void (async () => {
+            try {
+              const res = await apiJson<LiveAnalysis>("/api/live/analyze", {
+                method: "POST",
+                body: JSON.stringify({
+                  transcript_full: transcriptFull,
+                  last_segment_text: transcriptText,
+                }),
+              });
+              set((s) => ({
+                extraction: res.extraction ?? s.extraction,
+                dispatchRec: res.dispatch_recommendation ?? s.dispatchRec,
+                authenticity: res.authenticity ?? s.authenticity,
+                questions: res.questions ?? s.questions,
+                cctv: res.cctv
+                  ? {
+                      triggered: res.cctv.triggered,
+                      timeWindow: res.cctv.time_window,
+                      nearby: res.cctv.nearby_cameras ?? [],
+                      selectedCameraId: s.cctv.selectedCameraId,
+                    }
+                  : s.cctv,
+                corroboration: res.corroboration
+                  ? { score: res.corroboration.score, signals: res.corroboration.signals }
+                  : s.corroboration,
+              }));
+            } catch (err) {
+              set((s) => ({
+                audit: [
+                  ...s.audit,
+                  {
+                    timestamp: new Date().toISOString(),
+                    actor: "SYSTEM",
+                    event_type: "AI_ERROR",
+                    details: { error: String(err) },
+                  },
+                ],
+              }));
+            }
+          })();
+        }
+        return;
+      }
+      if (type === "error") {
+        const message = typeof msg.message === "string" ? msg.message : "Unknown transcription error";
         set((s) => ({
           audit: [
             ...s.audit,
             {
               timestamp: new Date().toISOString(),
               actor: "SYSTEM",
-              event_type: "SCENARIO_ERROR",
-              details: { error: String(err) },
+              event_type: "TRANSCRIPTION_ERROR",
+              details: { message },
             },
           ],
         }));
       }
-    }
+    };
+    set({ ws });
+  },
 
+  stop: async () => {
+    const ws = get().ws;
     if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "stop" }));
       ws.close();
     }
-
-    set({
-      wsStatus: "disconnected",
-      ws: undefined,
-      liveTranscript: "",
-      transcriptionStartedAt: undefined,
-      callSessionId: undefined,
-    });
+    await stopMicCapture();
+    set({ wsStatus: "disconnected", ws: undefined, liveTranscript: "", transcriptionStartedAt: undefined });
   },
 
   sendControl: (msg) => {

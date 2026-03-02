@@ -62,6 +62,15 @@ export type IncidentUpdate = {
   };
 };
 
+export type LiveAnalysis = {
+  extraction?: IncidentUpdate["extraction"];
+  dispatch_recommendation?: IncidentUpdate["dispatch_recommendation"];
+  authenticity?: IncidentUpdate["authenticity"];
+  cctv?: IncidentUpdate["cctv"];
+  questions?: string[];
+  corroboration?: IncidentUpdate["corroboration"];
+};
+
 export type SimStartResponse = {
   incident_id: string;
   call_session_id: string;

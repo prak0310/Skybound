@@ -24,14 +24,29 @@ from models import (
     Incident,
     IncidentStatus,
     Scenario,
+    CallerIdAttestation,
+    IncidentType,
 )
 from schemas import IncidentActionRequest, SimStartRequest, SimStartResponse
-from services.cctv import haversine_m
+from services.cctv import haversine_m, compute_time_window, select_nearby_cameras
 from services.media_seed import ensure_sample_cctv_media
 from services.seed import seed_cameras
 from services.simulator import SimulatorManager
 from services.llm import get_effective_api_key, set_runtime_api_key
-from services.scoring import priority_from_risk
+from services.scoring import (
+    priority_from_risk,
+    ConsistencyState,
+    compute_authenticity_risk,
+    recommend_dispatch,
+)
+from services.extraction import Gazetteer, extract_entities
+from services.ai_pipeline import (
+    extract_entities_ai,
+    recommend_dispatch_ai,
+    rerank_cctv_ai,
+    score_authenticity_ai,
+)
+from services.questions import suggested_questions
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -40,6 +55,8 @@ MEDIA_DIR = BASE_DIR / "media"
 
 
 app = FastAPI(title="SignalSanctum Dispatch Copilot", version="0.1.0")
+
+_LIVE_GAZETTEER = Gazetteer.load(DATA_DIR / "gazetteer.json")
 
 # ✅ ROOT ROUTE ADDED HERE
 @app.get("/")
@@ -256,6 +273,132 @@ async def simulate_stop(
         session=session, call_session_id=call_session_id
     )
     return {"ok": True, "call_session_id": call_session_id}
+
+
+@app.post("/api/live/analyze")
+async def live_analyze(
+    body: dict[str, Any],
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    transcript_full = str(body.get("transcript_full") or "").strip()
+    last_segment_text = str(body.get("last_segment_text") or "").strip()
+    if not transcript_full:
+        return {
+            "extraction": None,
+            "dispatch_recommendation": None,
+            "authenticity": None,
+            "cctv": {"triggered": False},
+            "questions": [],
+            "corroboration": {"score": 0.0, "signals": []},
+        }
+
+    now = datetime.utcnow()
+
+    heuristic_extraction = extract_entities(
+        transcript_full=transcript_full,
+        last_segment_text=last_segment_text or transcript_full[-400:],
+        gazetteer=_LIVE_GAZETTEER,
+    )
+    gazetteer_places = [
+        {"text": p.text, "lat": p.lat, "lng": p.lng} for p in _LIVE_GAZETTEER.places
+    ]
+    extraction = await extract_entities_ai(
+        transcript_full=transcript_full,
+        last_segment_text=last_segment_text or transcript_full[-400:],
+        heuristic_extraction=heuristic_extraction,
+        gazetteer_places=gazetteer_places,
+    )
+
+    # Dispatch recommendation
+    _, fallback_units, fallback_reasons = recommend_dispatch(extraction)
+    ai_dispatch = await recommend_dispatch_ai(
+        extraction=extraction,
+        transcript_full=transcript_full,
+        fallback_units=fallback_units,
+        fallback_reasons=fallback_reasons,
+    )
+    units = ai_dispatch.units
+    unit_reasons = ai_dispatch.reasons
+
+    # Authenticity risk (stateless, conservative defaults)
+    risk, risk_reasons, corr_score, _ = compute_authenticity_risk(
+        now=now,
+        scenario=Scenario.REAL,
+        caller_id_attestation=CallerIdAttestation.UNKNOWN,
+        caller_history=None,
+        extraction=extraction,
+        sensors=[],
+        markers={},
+        consistency=ConsistencyState(),
+        sensor_feed_available=False,
+        verification_requested=False,
+    )
+    ai_risk = await score_authenticity_ai(
+        extraction=extraction,
+        transcript_full=transcript_full,
+        caller_id_attestation=CallerIdAttestation.UNKNOWN.value,
+        caller_total_calls=0,
+        caller_suspicious_calls=0,
+        markers={},
+        sensor_feed_available=False,
+        corroboration_score=corr_score,
+        fallback_risk=risk,
+        fallback_reasons=risk_reasons,
+    )
+    risk = ai_risk.risk_score
+    risk_reasons = ai_risk.reasons
+
+    # Attach priority back onto extraction for UI
+    extraction["priority"] = priority_from_risk(risk).value
+
+    # CCTV selection (best-effort if we have lat/lng)
+    cctv_payload: dict[str, Any] = {"triggered": False}
+    loc_candidates = extraction.get("location_candidates") or []
+    best = loc_candidates[0] if loc_candidates else None
+    if (
+        best
+        and best.get("lat") is not None
+        and best.get("lng") is not None
+        and float(best.get("confidence", 0.0)) > 0.70
+    ):
+        cams = session.exec(select(Camera)).all()
+        start, end = compute_time_window(now, transcript_full)
+        nearby = select_nearby_cameras(
+            incident_type=IncidentType(extraction.get("incident_type", IncidentType.OTHER.value)),
+            lat=float(best["lat"]),
+            lng=float(best["lng"]),
+            cameras=cams,
+            window_start=start,
+            window_end=end,
+            media_dir=MEDIA_DIR,
+            radius_m=300.0,
+            limit=6,
+        )
+        nearby = (
+            await rerank_cctv_ai(
+                transcript_full=transcript_full,
+                location_text=str(best.get("text") or ""),
+                window_start_iso=start.isoformat(),
+                window_end_iso=end.isoformat(),
+                cameras=nearby,
+            )
+        )[:6]
+        cctv_payload = {
+            "triggered": True,
+            "time_window": {"start": start.isoformat(), "end": end.isoformat()},
+            "nearby_cameras": nearby,
+        }
+
+    qs = await suggested_questions(extraction, transcript_full)
+
+    return {
+        "extraction": extraction,
+        "dispatch_recommendation": {"units": units, "reasoning": unit_reasons},
+        "authenticity": {"risk_score": risk, "reasons": risk_reasons},
+        "cctv": cctv_payload,
+        "questions": qs,
+        "corroboration": {"score": corr_score, "signals": []},
+    }
 
 
 @app.get("/api/cameras/nearby")
