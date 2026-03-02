@@ -1,10 +1,9 @@
 import { ReactNode, createContext, useContext, useEffect, useState } from "react";
 import {
-  GoogleAuthProvider,
+  
   User,
   onAuthStateChanged,
   signInWithEmailAndPassword,
-  signInWithPopup,
   signOut,
 } from "firebase/auth";
 import { auth } from "../firebase";
@@ -13,7 +12,6 @@ type AuthContextValue = {
   user: User | null;
   loading: boolean;
   loginWithEmailPassword: (email: string, password: string) => Promise<void>;
-  loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
 };
 
@@ -35,10 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await signInWithEmailAndPassword(auth, email, password);
   };
 
-  const loginWithGoogle = async () => {
-    const provider = new GoogleAuthProvider();
-    await signInWithPopup(auth, provider);
-  };
+
 
   const logout = async () => {
     await signOut(auth);
@@ -48,7 +43,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     user,
     loading,
     loginWithEmailPassword,
-    loginWithGoogle,
     logout,
   };
 

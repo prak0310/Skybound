@@ -5,7 +5,7 @@ import { useAuth } from "../auth/AuthContext";
 type AuthMode = "login" | "signin";
 
 export default function AuthPage({ mode }: { mode: AuthMode }) {
-  const { loginWithEmailPassword, loginWithGoogle } = useAuth();
+  const { loginWithEmailPassword } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -21,19 +21,6 @@ export default function AuthPage({ mode }: { mode: AuthMode }) {
     setLoading(true);
     try {
       await loginWithEmailPassword(email, password);
-      navigate("/", { replace: true });
-    } catch (err: any) {
-      setError(err?.message || "Login failed");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const onGoogle = async () => {
-    setError(null);
-    setLoading(true);
-    try {
-      await loginWithGoogle();
       navigate("/", { replace: true });
     } catch (err: any) {
       setError(err?.message || "Login failed");
@@ -80,22 +67,9 @@ export default function AuthPage({ mode }: { mode: AuthMode }) {
             {loading ? "Signing in..." : isSignIn ? "Sign in" : "Login"}
           </button>
 
-          <button type="button" className="btn auth-btn" disabled={loading} onClick={onGoogle}>
-            Continue with Google
-          </button>
         </form>
 
-        <div className="auth-switch muted">
-          {isSignIn ? (
-            <>
-              Prefer the login page? <Link to="/login">Go to Login</Link>
-            </>
-          ) : (
-            <>
-              Prefer the sign-in page? <Link to="/signin">Go to Sign in</Link>
-            </>
-          )}
-        </div>
+        
       </section>
     </main>
   );
