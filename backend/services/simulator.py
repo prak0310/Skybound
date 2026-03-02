@@ -27,6 +27,12 @@ from models import (
 )
 from services.cctv import compute_time_window, select_nearby_cameras
 from services.extraction import Gazetteer, extract_entities
+from services.ai_pipeline import (
+    extract_entities_ai,
+    recommend_dispatch_ai,
+    rerank_cctv_ai,
+    score_authenticity_ai,
+)
 from services.questions import suggested_questions
 from services.scoring import ConsistencyState, compute_authenticity_risk, priority_from_risk, recommend_dispatch
 from services.seed import upsert_caller_history
@@ -364,7 +370,16 @@ class SimulatorManager:
                 ).all()
                 sensors_recent = list(reversed(sensors[-10:]))
 
-                extraction = extract_entities(call.transcript_full, text, self._gazetteer)
+                heuristic_extraction = extract_entities(call.transcript_full, text, self._gazetteer)
+                extraction = await extract_entities_ai(
+                    transcript_full=call.transcript_full,
+                    last_segment_text=text,
+                    heuristic_extraction=heuristic_extraction,
+                    gazetteer_places=[
+                        {"text": p.text, "lat": p.lat, "lng": p.lng}
+                        for p in self._gazetteer.places
+                    ],
+                )
                 incident.incident_type = IncidentType(extraction["incident_type"])
 
                 # Best location -> incident fields
@@ -381,8 +396,7 @@ class SimulatorManager:
                 incident.victims = extraction.get("victims") or {}
                 incident.safety_hazards = extraction.get("safety_hazards") or []
 
-                _, units, unit_reasons = recommend_dispatch(extraction)
-                incident.units_recommended = units
+                _, fallback_units, fallback_reasons = recommend_dispatch(extraction)
 
                 from models import CallerHistory
 
@@ -403,11 +417,35 @@ class SimulatorManager:
                     verification_requested=run.verification_requested,
                 )
                 run.consistency = consistency
+                ai_risk = await score_authenticity_ai(
+                    extraction=extraction,
+                    transcript_full=call.transcript_full,
+                    caller_id_attestation=call.caller_id_attestation.value,
+                    caller_total_calls=int(caller_history.total_calls if caller_history else 0),
+                    caller_suspicious_calls=int(caller_history.suspicious_calls if caller_history else 0),
+                    markers=run.markers,
+                    sensor_feed_available=run.sensor_feed_available,
+                    corroboration_score=corr_score,
+                    fallback_risk=risk,
+                    fallback_reasons=risk_reasons,
+                )
+                risk = ai_risk.risk_score
+                risk_reasons = ai_risk.reasons
                 incident.authenticity_risk_score = risk
                 incident.authenticity_reasons = risk_reasons
                 incident.corroboration_score = corr_score
                 incident.priority = priority_from_risk(risk)
                 extraction["priority"] = incident.priority.value
+
+                ai_dispatch = await recommend_dispatch_ai(
+                    extraction=extraction,
+                    transcript_full=call.transcript_full,
+                    fallback_units=fallback_units,
+                    fallback_reasons=fallback_reasons,
+                )
+                units = ai_dispatch.units
+                unit_reasons = ai_dispatch.reasons
+                incident.units_recommended = units
 
                 # CCTV trigger (simulated)
                 cctv_payload: dict[str, Any] = {"triggered": False}
@@ -430,6 +468,15 @@ class SimulatorManager:
                         radius_m=300.0,
                         limit=6,
                     )
+                    nearby = (
+                        await rerank_cctv_ai(
+                            transcript_full=call.transcript_full,
+                            location_text=str(incident.location_text or ""),
+                            window_start_iso=start.isoformat(),
+                            window_end_iso=end.isoformat(),
+                            cameras=nearby,
+                        )
+                    )[:6]
                     cctv_payload = {
                         "triggered": True,
                         "time_window": {"start": start.isoformat(), "end": end.isoformat()},

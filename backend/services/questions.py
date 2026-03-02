@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any, List
 
 from services.llm import get_effective_api_key, get_llm_client
@@ -68,7 +69,7 @@ async def suggested_questions(extraction: dict[str, Any], transcript_full: str) 
             f"{transcript_full[-1200:]}\n"
         )
 
-        resp = await client.extract_json(prompt=prompt)
+        resp = await asyncio.wait_for(client.extract_json(prompt=prompt), timeout=2.5)
         raw_qs = resp.get("questions", [])
         if not isinstance(raw_qs, list):
             return base

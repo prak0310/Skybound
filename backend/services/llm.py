@@ -107,6 +107,7 @@ class OpenAILLMClient:
                     {"role": "user", "content": prompt},
                 ],
                 temperature=0,
+                timeout=8,
             )
             content = resp.choices[0].message.content or ""
             try:

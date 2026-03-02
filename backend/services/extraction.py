@@ -51,6 +51,16 @@ def _similar(a: str, b: str) -> float:
     return SequenceMatcher(None, _norm(a), _norm(b)).ratio()
 
 
+def _token_overlap_score(a: str, b: str) -> float:
+    ta = {t for t in re.findall(r"[a-z0-9]+", _norm(a)) if len(t) > 2}
+    tb = {t for t in re.findall(r"[a-z0-9]+", _norm(b)) if len(t) > 2}
+    if not ta or not tb:
+        return 0.0
+    inter = len(ta & tb)
+    denom = max(1, min(len(ta), len(tb)))
+    return inter / denom
+
+
 def _incident_type_from_text(text: str) -> IncidentType:
     t = text.lower()
     if any(k in t for k in ["smoke", "fire", "flames", "burning", "explosion"]):
@@ -165,15 +175,23 @@ def extract_entities(
 
     # Gazetteer matching: contains or fuzzy similarity.
     loc_candidates: list[dict[str, Any]] = []
+    combined_norm = _norm(combined)
+    seg_norm = _norm(seg)
     for place in gazetteer.places:
         p = place.text
-        if _norm(p) in _norm(combined) or _norm(p) in _norm(seg):
+        p_norm = _norm(p)
+        if p_norm in combined_norm or p_norm in seg_norm:
             conf = 0.82
         else:
             sim = max(_similar(p, seg), _similar(p, combined))
+            overlap = max(_token_overlap_score(p, seg), _token_overlap_score(p, combined))
             conf = 0.0
             if sim >= 0.78:
                 conf = 0.60 + (sim - 0.78) * 1.2  # 0.60..~0.86
+            elif overlap >= 0.66:
+                # Allow partial mentions like "Clementi MRT station" to map to
+                # known entries such as "Clementi MRT exit B".
+                conf = 0.74
         if conf > 0:
             loc_candidates.append(
                 {

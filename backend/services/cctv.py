@@ -145,13 +145,12 @@ def _choose_video_path_for_camera(
 ) -> Optional[str]:
     if media_dir is None:
         return None
-    cctv_dir = media_dir / "cctv"
-    if not cctv_dir.exists() or not cctv_dir.is_dir():
+    if not media_dir.exists() or not media_dir.is_dir():
         return None
 
     files: list[Path] = []
-    for ext in ("*.mp4", "*.mov", "*.mkv", "*.webm"):
-        files.extend(cctv_dir.glob(ext))
+    for ext in ("*.mp4", "*.mov", "*.mkv", "*.webm", "*.MP4", "*.MOV", "*.MKV", "*.WEBM"):
+        files.extend(media_dir.rglob(ext))
     if not files:
         return None
 
@@ -162,6 +161,7 @@ def _choose_video_path_for_camera(
         req_end = window_end.hour * 60 + window_end.minute
 
     best: tuple[float, Path] | None = None
+    best_location_only: tuple[float, Path] | None = None
     for f in files:
         file_tokens = _tokens(f.stem)
         overlap = len(cam_tokens & file_tokens)
@@ -169,16 +169,25 @@ def _choose_video_path_for_camera(
             continue
 
         clip_window = _extract_clip_window(f)
-        if req_start is not None and req_end is not None and clip_window is not None:
-            if not _window_overlap(req_start, req_end, clip_window[0], clip_window[1]):
-                continue
-
         score = float(overlap)
         if clip_window is not None and req_start is not None and req_end is not None:
+            if _window_overlap(req_start, req_end, clip_window[0], clip_window[1]):
+                score += 2.0
+                if best is None or score > best[0]:
+                    best = (score, f)
+            else:
+                # Keep a location-only fallback in case no clip matches time window.
+                if best_location_only is None or score > best_location_only[0]:
+                    best_location_only = (score, f)
+            continue
+
+        if req_start is not None and req_end is not None and clip_window is not None:
             score += 2.0
         if best is None or score > best[0]:
             best = (score, f)
 
+    if best is None:
+        best = best_location_only
     if best is None:
         return None
 
@@ -216,7 +225,11 @@ def select_nearby_cameras(
                     window_start=window_start,
                     window_end=window_end,
                 )
-                or cam.sample_video_path,
+                or (
+                    cam.sample_video_path
+                    if media_dir and (media_dir / cam.sample_video_path).exists()
+                    else None
+                ),
                 "_score": float(score),
             }
         )
