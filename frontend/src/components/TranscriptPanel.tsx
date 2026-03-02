@@ -16,7 +16,7 @@ export default function TranscriptPanel() {
       <h3>Live Transcript</h3>
       <div className="scroll">
         {transcript.length === 0 && !liveTranscript ? (
-          <div className="muted">Press Start to begin realtime transcription from your microphone.</div>
+          <div className="muted">Press Start to begin the simulated call and see live transcript updates.</div>
         ) : (
           <>
             {transcript.map((seg, idx) => (
