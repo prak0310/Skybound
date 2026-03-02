@@ -150,6 +150,13 @@ export const useAppStore = create<State>((set, get) => ({
   audit: [],
 
   start: async () => {
+    // Reset backend live-call AI state for a fresh incident.
+    try {
+      await apiJson("/api/live/reset", { method: "POST" });
+    } catch {
+      // Ignore reset failures; live analysis will still work but may reuse old state.
+    }
+
     set({
       wsStatus: "connecting",
       transcriptionStartedAt: undefined,
@@ -214,13 +221,18 @@ export const useAppStore = create<State>((set, get) => ({
         if (!transcriptText) return;
         const t_offset_sec = Number.isFinite(Number(msg.t_offset_sec)) ? Number(msg.t_offset_sec) : 0;
         const ts_iso = new Date().toISOString();
-        set((s) => ({
-          transcript: [...s.transcript, { t_offset_sec, text: transcriptText, ts_iso }],
-          liveTranscript: "",
-        }));
 
-        const transcriptFull = get()
-          .transcript.map((seg) => seg.text)
+        // Build the updated transcript array including this segment.
+        const current = get().transcript;
+        const nextTranscript = [...current, { t_offset_sec, text: transcriptText, ts_iso }];
+
+        set({
+          transcript: nextTranscript,
+          liveTranscript: "",
+        });
+
+        const transcriptFull = nextTranscript
+          .map((seg) => seg.text)
           .join("\n")
           .trim();
         if (transcriptFull) {

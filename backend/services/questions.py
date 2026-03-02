@@ -28,6 +28,16 @@ def _fallback_questions(extraction: dict[str, Any]) -> list[str]:
     if not victims.get("injuries"):
         qs.append("Is anyone injured or unconscious? Any bleeding or trouble breathing?")
 
+    # Always provide at least a few core safety/clarification questions.
+    if not qs:
+        qs.extend(
+            [
+                "Can you tell me exactly where you are right now?",
+                "Is anyone injured or in immediate danger?",
+                "Are there any weapons or hazards we should know about?",
+            ]
+        )
+
     # Keep it short; pick top 3.
     return qs[:3]
 

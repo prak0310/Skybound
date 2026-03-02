@@ -24,29 +24,17 @@ from models import (
     Incident,
     IncidentStatus,
     Scenario,
-    CallerIdAttestation,
-    IncidentType,
 )
 from schemas import IncidentActionRequest, SimStartRequest, SimStartResponse
-from services.cctv import haversine_m, compute_time_window, select_nearby_cameras
+from services.cctv import haversine_m
 from services.media_seed import ensure_sample_cctv_media
 from services.seed import seed_cameras
 from services.simulator import SimulatorManager
 from services.llm import get_effective_api_key, set_runtime_api_key
-from services.scoring import (
-    priority_from_risk,
-    ConsistencyState,
-    compute_authenticity_risk,
-    recommend_dispatch,
-)
-from services.extraction import Gazetteer, extract_entities
-from services.ai_pipeline import (
-    extract_entities_ai,
-    recommend_dispatch_ai,
-    rerank_cctv_ai,
-    score_authenticity_ai,
-)
-from services.questions import suggested_questions
+from services.scoring import priority_from_risk
+from services.extraction import Gazetteer
+from services.ai_extraction import extract_incident_information
+from services.ai_questions import generate_dispatcher_questions
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -57,6 +45,11 @@ MEDIA_DIR = BASE_DIR / "media"
 app = FastAPI(title="SignalSanctum Dispatch Copilot", version="0.1.0")
 
 _LIVE_GAZETTEER = Gazetteer.load(DATA_DIR / "gazetteer.json")
+_LIVE_STATE: dict[str, Any] = {
+    "incident_state": {},
+    "last_analysis_at": None,
+    "last_result": None,
+}
 
 # ✅ ROOT ROUTE ADDED HERE
 @app.get("/")
@@ -275,13 +268,35 @@ async def simulate_stop(
     return {"ok": True, "call_session_id": call_session_id}
 
 
+@app.post("/api/live/reset")
+def live_reset() -> dict[str, Any]:
+    """
+    Reset the in-memory live incident state used by the mic-based assistant.
+    Called by the frontend at the start of each new live call.
+    """
+    _LIVE_STATE["incident_state"] = {}
+    _LIVE_STATE["last_analysis_at"] = None
+    _LIVE_STATE["last_result"] = None
+    return {"ok": True}
+
+
 @app.post("/api/live/analyze")
 async def live_analyze(
     body: dict[str, Any],
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
+    """
+    Live-call AI endpoint.
+
+    - Takes the latest transcript window.
+    - Runs the structured incident extraction pipeline (OpenAI JSON-only).
+    - Updates an in-memory incident_state with conservative merging.
+    - Derives dispatcher questions and CCTV hints.
+    - Returns a shape the frontend can map into panels.
+    """
+    from datetime import timedelta
+
     transcript_full = str(body.get("transcript_full") or "").strip()
-    last_segment_text = str(body.get("last_segment_text") or "").strip()
     if not transcript_full:
         return {
             "extraction": None,
@@ -294,111 +309,178 @@ async def live_analyze(
 
     now = datetime.utcnow()
 
-    heuristic_extraction = extract_entities(
-        transcript_full=transcript_full,
-        last_segment_text=last_segment_text or transcript_full[-400:],
-        gazetteer=_LIVE_GAZETTEER,
-    )
-    gazetteer_places = [
-        {"text": p.text, "lat": p.lat, "lng": p.lng} for p in _LIVE_GAZETTEER.places
-    ]
-    extraction = await extract_entities_ai(
-        transcript_full=transcript_full,
-        last_segment_text=last_segment_text or transcript_full[-400:],
-        heuristic_extraction=heuristic_extraction,
-        gazetteer_places=gazetteer_places,
-    )
+    # Simple rate limiting: reuse last result if called too frequently.
+    last_at = _LIVE_STATE.get("last_analysis_at")
+    if isinstance(last_at, datetime) and (now - last_at) < timedelta(seconds=3):
+        cached = _LIVE_STATE.get("last_result")
+        if isinstance(cached, dict):
+            return cached
 
-    # Dispatch recommendation
-    _, fallback_units, fallback_reasons = recommend_dispatch(extraction)
-    ai_dispatch = await recommend_dispatch_ai(
-        extraction=extraction,
-        transcript_full=transcript_full,
-        fallback_units=fallback_units,
-        fallback_reasons=fallback_reasons,
+    prev_state = _LIVE_STATE.get("incident_state") or {}
+    incident_state = await extract_incident_information(
+        transcript=transcript_full[-2400:],
+        previous_state=prev_state,
     )
-    units = ai_dispatch.units
-    unit_reasons = ai_dispatch.reasons
+    _LIVE_STATE["incident_state"] = incident_state
+    _LIVE_STATE["last_analysis_at"] = now
 
-    # Authenticity risk (stateless, conservative defaults)
-    risk, risk_reasons, corr_score, _ = compute_authenticity_risk(
-        now=now,
-        scenario=Scenario.REAL,
-        caller_id_attestation=CallerIdAttestation.UNKNOWN,
-        caller_history=None,
-        extraction=extraction,
-        sensors=[],
-        markers={},
-        consistency=ConsistencyState(),
-        sensor_feed_available=False,
-        verification_requested=False,
-    )
-    ai_risk = await score_authenticity_ai(
-        extraction=extraction,
-        transcript_full=transcript_full,
-        caller_id_attestation=CallerIdAttestation.UNKNOWN.value,
-        caller_total_calls=0,
-        caller_suspicious_calls=0,
-        markers={},
-        sensor_feed_available=False,
-        corroboration_score=corr_score,
-        fallback_risk=risk,
-        fallback_reasons=risk_reasons,
-    )
-    risk = ai_risk.risk_score
-    risk_reasons = ai_risk.reasons
+    # --- Map incident_state into existing frontend-friendly structures ---
 
-    # Attach priority back onto extraction for UI
-    extraction["priority"] = priority_from_risk(risk).value
+    # 1) Extraction block (for IncidentCard / Safety / Search)
+    loc = incident_state.get("location") or {}
+    loc_text = (loc.get("text") or "").strip() if isinstance(loc, dict) else ""
+    loc_conf = float(loc.get("confidence", 0.0)) if isinstance(loc, dict) else 0.0
 
-    # CCTV selection (best-effort if we have lat/lng)
+    # Resolve to gazetteer coordinates if we have a text match.
+    lat = None
+    lng = None
+    if loc_text:
+        for p in _LIVE_GAZETTEER.places:
+            if p.text.lower() == loc_text.lower():
+                lat = p.lat
+                lng = p.lng
+                break
+
+    incident_type = str(incident_state.get("incident_type") or "OTHER")
+    priority_level = str(incident_state.get("priority_level") or "P3")
+
+    weapons = incident_state.get("weapons_involved") or {}
+    weapons_mentioned = bool(weapons.get("mentioned"))
+
+    hazards_raw = incident_state.get("hazards") or []
+    hazards = [str(h) for h in hazards_raw] if isinstance(hazards_raw, list) else []
+
+    suspects_src = incident_state.get("suspects") or {}
+    suspects = {
+        "count": suspects_src.get("count"),
+        "description": suspects_src.get("description"),
+        "direction": suspects_src.get("direction_of_travel"),
+        "vehicle": None,
+    }
+
+    victims_src = incident_state.get("victims") or {}
+    victims = {
+        "count": victims_src.get("count"),
+        "injuries": victims_src.get("condition"),
+    }
+
+    extraction = {
+        "location_candidates": [
+            {
+                "text": loc_text,
+                "lat": lat,
+                "lng": lng,
+                "confidence": loc_conf,
+            }
+        ]
+        if loc_text
+        else [],
+        "incident_type": incident_type,
+        "priority": priority_level,
+        "suspects": suspects,
+        "victims": victims,
+        "weapons_mentioned": weapons_mentioned,
+        "safety_hazards": hazards,
+    }
+
+    # 2) Dispatch recommendation (rule-of-thumb mapping from priority)
+    reasoning: list[str] = []
+    units: list[str] = []
+    if incident_type == "FIRE":
+        units = ["Fire Engine x1", "Rescue Unit x1"]
+        reasoning.append("Fire/smoke-related incident")
+    elif incident_type == "MEDICAL":
+        units = ["Ambulance x1"]
+        reasoning.append("Medical emergency likely")
+    elif incident_type == "VIOLENCE":
+        units = ["Police Patrol x2"]
+        reasoning.append("Violence or assault reported")
+    else:
+        units = ["Police Patrol x1"]
+        reasoning.append("Caller request / welfare check")
+
+    if weapons_mentioned and "Weapon mentioned" not in reasoning:
+        reasoning.append("Weapon mentioned by caller")
+
+    # 3) Authenticity risk: derive a simple band from priority.
+    if priority_level == "P1":
+        risk_score = 80
+    elif priority_level == "P2":
+        risk_score = 55
+    else:
+        risk_score = 30
+    authenticity = {
+        "risk_score": risk_score,
+        "reasons": [
+            f"Priority level {priority_level} based on incident type {incident_type}",
+        ],
+    }
+
+    # 4) CCTV selection rules based on location + time_reference.
     cctv_payload: dict[str, Any] = {"triggered": False}
-    loc_candidates = extraction.get("location_candidates") or []
-    best = loc_candidates[0] if loc_candidates else None
-    if (
-        best
-        and best.get("lat") is not None
-        and best.get("lng") is not None
-        and float(best.get("confidence", 0.0)) > 0.70
-    ):
+    if lat is not None and lng is not None and loc_conf > 0.7:
+        tref = incident_state.get("time_reference") or {}
+        tref_type = str(tref.get("type") or "UNKNOWN").upper()
+        minutes_ago = tref.get("minutes_ago")
+
+        start = now
+        end = now
+        if tref_type == "NOW":
+            # now - 120s .. now
+            from datetime import timedelta
+
+            start = now - timedelta(seconds=120)
+            end = now
+        elif tref_type == "MINUTES_AGO" and isinstance(minutes_ago, int) and minutes_ago >= 0:
+            from datetime import timedelta
+
+            start = now - timedelta(minutes=minutes_ago + 2)
+            end = now - timedelta(minutes=max(0, minutes_ago - 1))
+
         cams = session.exec(select(Camera)).all()
-        start, end = compute_time_window(now, transcript_full)
-        nearby = select_nearby_cameras(
-            incident_type=IncidentType(extraction.get("incident_type", IncidentType.OTHER.value)),
-            lat=float(best["lat"]),
-            lng=float(best["lng"]),
-            cameras=cams,
-            window_start=start,
-            window_end=end,
-            media_dir=MEDIA_DIR,
-            radius_m=300.0,
-            limit=6,
-        )
-        nearby = (
-            await rerank_cctv_ai(
-                transcript_full=transcript_full,
-                location_text=str(best.get("text") or ""),
-                window_start_iso=start.isoformat(),
-                window_end_iso=end.isoformat(),
-                cameras=nearby,
-            )
-        )[:6]
+        # Sort by distance; we can reuse haversine logic via /api/cameras/nearby
+        # but here we simply approximate by calling the DB list and filtering.
+        # The /api/cameras/nearby endpoint already uses haversine, so this is
+        # consistent with the rest of the backend.
+        from services.cctv import haversine_m as _hv
+
+        nearby: list[dict[str, Any]] = []
+        for c in cams:
+            d = _hv(lat, lng, c.lat, c.lng)
+            if d <= 300.0:
+                nearby.append(
+                    {
+                        "camera_id": c.camera_id,
+                        "name": c.name,
+                        "distance_m": float(round(d, 1)),
+                        "video_path": c.video_path,
+                    }
+                )
+        nearby.sort(key=lambda r: r["distance_m"])
+        nearby = nearby[:12]
+
         cctv_payload = {
-            "triggered": True,
+            "triggered": bool(nearby),
             "time_window": {"start": start.isoformat(), "end": end.isoformat()},
             "nearby_cameras": nearby,
         }
 
-    qs = await suggested_questions(extraction, transcript_full)
+    # 5) Suggested dispatcher questions.
+    questions = await generate_dispatcher_questions(incident_state)
 
-    return {
+    # 6) Corroboration is minimal in live mode (no sensors wired yet).
+    corroboration = {"score": 0.0, "signals": []}
+
+    result = {
         "extraction": extraction,
-        "dispatch_recommendation": {"units": units, "reasoning": unit_reasons},
-        "authenticity": {"risk_score": risk, "reasons": risk_reasons},
+        "dispatch_recommendation": {"units": units, "reasoning": reasoning},
+        "authenticity": authenticity,
         "cctv": cctv_payload,
-        "questions": qs,
-        "corroboration": {"score": corr_score, "signals": []},
+        "questions": questions,
+        "corroboration": corroboration,
     }
+    _LIVE_STATE["last_result"] = result
+    return result
 
 
 @app.get("/api/cameras/nearby")
