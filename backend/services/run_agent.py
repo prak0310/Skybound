@@ -5,7 +5,7 @@ import os
 load_dotenv()
 
 client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
-transcript = "There is smoke in my kitchen and its spreading"
+transcript = {}
 print("Before API call")
 
 response = client.responses.create(
