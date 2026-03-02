@@ -100,6 +100,22 @@ def recommend_dispatch(extraction: dict[str, Any]) -> tuple[Priority, list[str],
     return priority, units, reasons[:6]
 
 
+def priority_from_risk(risk_score: int) -> Priority:
+    """Map authenticity risk score to priority bands.
+
+    Mapping:
+    - P1 (highest): 70..100
+    - P2 (medium): 40..69
+    - P3 (low): 0..39
+    """
+    score = max(0, min(100, int(risk_score)))
+    if score >= 70:
+        return Priority.P1
+    if score >= 40:
+        return Priority.P2
+    return Priority.P3
+
+
 def _sensor_support_score(incident_type: IncidentType, sensors: list[SensorEvent]) -> float:
     if not sensors:
         return 0.0

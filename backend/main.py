@@ -26,6 +26,7 @@ from services.media_seed import ensure_sample_cctv_media
 from services.seed import seed_cameras
 from services.simulator import SimulatorManager
 from services.llm import get_effective_api_key, set_runtime_api_key
+from services.scoring import priority_from_risk
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -67,7 +68,17 @@ def _startup() -> None:
 
 @app.get("/api/incidents")
 def list_incidents(session: Session = Depends(get_session)) -> list[Incident]:
-    return session.exec(select(Incident).order_by(Incident.created_at.desc())).all()
+    incidents = session.exec(select(Incident).order_by(Incident.created_at.desc())).all()
+    changed = False
+    for inc in incidents:
+        mapped = priority_from_risk(int(inc.authenticity_risk_score or 0))
+        if inc.priority != mapped:
+            inc.priority = mapped
+            session.add(inc)
+            changed = True
+    if changed:
+        session.commit()
+    return incidents
 
 
 @app.get("/api/incidents/{incident_id}")
@@ -75,6 +86,12 @@ def get_incident(incident_id: str, session: Session = Depends(get_session)) -> d
     inc = session.get(Incident, incident_id)
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
+    mapped = priority_from_risk(int(inc.authenticity_risk_score or 0))
+    if inc.priority != mapped:
+        inc.priority = mapped
+        session.add(inc)
+        session.commit()
+        session.refresh(inc)
     calls = session.exec(
         select(CallSession).where(CallSession.incident_id == incident_id).order_by(CallSession.start_time.desc())
     ).all()
@@ -150,6 +167,8 @@ def incident_action(
         inc.status = IncidentStatus.RESOLVED
     else:
         raise HTTPException(status_code=400, detail="Unknown action")
+
+    inc.priority = priority_from_risk(int(inc.authenticity_risk_score or 0))
 
     session.add(inc)
     session.add(

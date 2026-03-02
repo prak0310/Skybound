@@ -15,7 +15,7 @@ export default function SimulatorControls() {
   const injectSegment = useAppStore((s) => s.injectSegment);
 
   const [injectText, setInjectText] = useState("");
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [clockNow, setClockNow] = useState(() => new Date());
 
   const canInject = wsStatus === "connected";
   const isScenarioActive = wsStatus !== "disconnected";
@@ -24,24 +24,20 @@ export default function SimulatorControls() {
     if (wsStatus === "connecting") return "Connecting…";
     return "Idle";
   }, [wsStatus]);
-  const formattedElapsed = useMemo(() => {
-    const minutes = Math.floor(elapsedSeconds / 60);
-    const seconds = elapsedSeconds % 60;
-    return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-  }, [elapsedSeconds]);
+  const formattedClock = useMemo(() => {
+    const hours = String(clockNow.getHours()).padStart(2, "0");
+    const minutes = String(clockNow.getMinutes()).padStart(2, "0");
+    const seconds = String(clockNow.getSeconds()).padStart(2, "0");
+    return `${hours}:${minutes}:${seconds}`;
+  }, [clockNow]);
 
   useEffect(() => {
-    if (!isScenarioActive) {
-      setElapsedSeconds(0);
-      return;
-    }
-
     const timerId = window.setInterval(() => {
-      setElapsedSeconds((value) => value + 1);
+      setClockNow(new Date());
     }, 1000);
 
     return () => window.clearInterval(timerId);
-  }, [isScenarioActive]);
+  }, []);
 
   return (
     <div className="card simulator-card">
@@ -102,8 +98,8 @@ export default function SimulatorControls() {
             Stop
           </button>
           <span className={`pill scenario-timer ${isScenarioActive ? "live" : "idle"}`}>
-            <span className="muted">Timer</span>
-            <span className="mono">{formattedElapsed}</span>
+            <span className="muted">Time</span>
+            <span className="mono">{formattedClock}</span>
           </span>
         </div>
       </div>

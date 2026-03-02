@@ -28,7 +28,7 @@ from models import (
 from services.cctv import compute_time_window, select_nearby_cameras
 from services.extraction import Gazetteer, extract_entities
 from services.questions import suggested_questions
-from services.scoring import ConsistencyState, compute_authenticity_risk, recommend_dispatch
+from services.scoring import ConsistencyState, compute_authenticity_risk, priority_from_risk, recommend_dispatch
 from services.seed import upsert_caller_history
 
 
@@ -381,8 +381,7 @@ class SimulatorManager:
                 incident.victims = extraction.get("victims") or {}
                 incident.safety_hazards = extraction.get("safety_hazards") or []
 
-                priority, units, unit_reasons = recommend_dispatch(extraction)
-                incident.priority = priority
+                _, units, unit_reasons = recommend_dispatch(extraction)
                 incident.units_recommended = units
 
                 from models import CallerHistory
@@ -407,6 +406,8 @@ class SimulatorManager:
                 incident.authenticity_risk_score = risk
                 incident.authenticity_reasons = risk_reasons
                 incident.corroboration_score = corr_score
+                incident.priority = priority_from_risk(risk)
+                extraction["priority"] = incident.priority.value
 
                 # CCTV trigger (simulated)
                 cctv_payload: dict[str, Any] = {"triggered": False}
@@ -423,6 +424,9 @@ class SimulatorManager:
                         lat=float(incident.location_lat),
                         lng=float(incident.location_lng),
                         cameras=cams,
+                        window_start=start,
+                        window_end=end,
+                        media_dir=self.media_dir,
                         radius_m=300.0,
                         limit=6,
                     )

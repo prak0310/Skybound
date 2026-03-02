@@ -4,6 +4,7 @@ import math
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any, Optional
 
 from models import Camera, IncidentType
@@ -21,6 +22,10 @@ def haversine_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
 
 
 def compute_time_window(now: datetime, transcript_full: str) -> tuple[datetime, datetime]:
+    explicit = _extract_window_from_text(now=now, text=transcript_full)
+    if explicit is not None:
+        return explicit
+
     mins_ago = parse_minutes_ago(transcript_full)
     if mins_ago is None:
         end = now
@@ -42,12 +47,154 @@ def _tag_relevance_score(incident_type: IncidentType, tags: list[str]) -> float:
     return 0.5
 
 
+def _minutes_from_token(raw: str) -> Optional[int]:
+    s = raw.strip().lower().replace(".", ":")
+    compact = re.fullmatch(r"(\d{3,4})", s)
+    if compact:
+        digits = compact.group(1)
+        hh = int(digits[:-2])
+        mm = int(digits[-2:])
+        if hh >= 24 or mm >= 60:
+            return None
+        return hh * 60 + mm
+
+    m = re.fullmatch(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", s)
+    if not m:
+        return None
+
+    hh = int(m.group(1))
+    mm = int(m.group(2) or "0")
+    ampm = m.group(3)
+    if mm >= 60:
+        return None
+
+    if ampm:
+        if hh < 1 or hh > 12:
+            return None
+        if ampm == "am":
+            hh = 0 if hh == 12 else hh
+        else:
+            hh = 12 if hh == 12 else hh + 12
+    elif hh >= 24:
+        return None
+    return hh * 60 + mm
+
+
+def _extract_window_from_text(now: datetime, text: str) -> Optional[tuple[datetime, datetime]]:
+    # Examples:
+    # - "1230 1330"
+    # - "12:30-13:30"
+    # - "12:30pm to 1:30pm"
+    for pat in [
+        r"(\d{1,2}(?::|\.)?\d{0,2}\s*(?:am|pm)?)\s*(?:-|to|until)\s*(\d{1,2}(?::|\.)?\d{0,2}\s*(?:am|pm)?)",
+        r"\b(\d{3,4})\s+(\d{3,4})\b",
+    ]:
+        m = re.search(pat, text, re.IGNORECASE)
+        if not m:
+            continue
+        start_m = _minutes_from_token(m.group(1))
+        end_m = _minutes_from_token(m.group(2))
+        if start_m is None or end_m is None:
+            continue
+        day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        start = day + timedelta(minutes=start_m)
+        end = day + timedelta(minutes=end_m)
+        if end <= start:
+            end += timedelta(days=1)
+        return start, end
+
+    single = re.search(r"\b(\d{1,2}(?::|\.)\d{2}\s*(?:am|pm)?|\d{3,4})\b", text, re.IGNORECASE)
+    if single:
+        center_m = _minutes_from_token(single.group(1))
+        if center_m is not None:
+            day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+            center = day + timedelta(minutes=center_m)
+            return center - timedelta(minutes=10), center + timedelta(minutes=10)
+
+    return None
+
+
+def _tokens(s: str) -> set[str]:
+    return {t for t in re.findall(r"[a-z0-9]+", s.lower()) if len(t) > 2}
+
+
+def _extract_clip_window(path: Path) -> Optional[tuple[int, int]]:
+    stem = path.stem
+    explicit = _extract_window_from_text(datetime.utcnow(), stem)
+    if explicit is None:
+        return None
+    start, end = explicit
+    return start.hour * 60 + start.minute, end.hour * 60 + end.minute
+
+
+def _window_overlap(a_start: int, a_end: int, b_start: int, b_end: int) -> bool:
+    # Normalize potential overnight windows.
+    if a_end <= a_start:
+        a_end += 24 * 60
+    if b_end <= b_start:
+        b_end += 24 * 60
+    return max(a_start, b_start) < min(a_end, b_end)
+
+
+def _choose_video_path_for_camera(
+    *,
+    cam: Camera,
+    media_dir: Optional[Path],
+    window_start: Optional[datetime],
+    window_end: Optional[datetime],
+) -> Optional[str]:
+    if media_dir is None:
+        return None
+    cctv_dir = media_dir / "cctv"
+    if not cctv_dir.exists() or not cctv_dir.is_dir():
+        return None
+
+    files: list[Path] = []
+    for ext in ("*.mp4", "*.mov", "*.mkv", "*.webm"):
+        files.extend(cctv_dir.glob(ext))
+    if not files:
+        return None
+
+    cam_tokens = _tokens(" ".join([cam.name, cam.street, *(cam.tags or [])]))
+    req_start = req_end = None
+    if window_start and window_end:
+        req_start = window_start.hour * 60 + window_start.minute
+        req_end = window_end.hour * 60 + window_end.minute
+
+    best: tuple[float, Path] | None = None
+    for f in files:
+        file_tokens = _tokens(f.stem)
+        overlap = len(cam_tokens & file_tokens)
+        if overlap == 0:
+            continue
+
+        clip_window = _extract_clip_window(f)
+        if req_start is not None and req_end is not None and clip_window is not None:
+            if not _window_overlap(req_start, req_end, clip_window[0], clip_window[1]):
+                continue
+
+        score = float(overlap)
+        if clip_window is not None and req_start is not None and req_end is not None:
+            score += 2.0
+        if best is None or score > best[0]:
+            best = (score, f)
+
+    if best is None:
+        return None
+
+    rel = best[1].resolve().relative_to(media_dir.resolve())
+    return rel.as_posix()
+
+
 def select_nearby_cameras(
     *,
     incident_type: IncidentType,
     lat: float,
     lng: float,
     cameras: list[Camera],
+    window_start: Optional[datetime] = None,
+    window_end: Optional[datetime] = None,
+    media_dir: Optional[Path] = None,
     radius_m: float = 300.0,
     limit: int = 6,
 ) -> list[dict[str, Any]]:
@@ -63,7 +210,13 @@ def select_nearby_cameras(
                 "camera_id": cam.camera_id,
                 "name": cam.name,
                 "distance_m": float(round(dist, 1)),
-                "video_path": cam.sample_video_path,
+                "video_path": _choose_video_path_for_camera(
+                    cam=cam,
+                    media_dir=media_dir,
+                    window_start=window_start,
+                    window_end=window_end,
+                )
+                or cam.sample_video_path,
                 "_score": float(score),
             }
         )
