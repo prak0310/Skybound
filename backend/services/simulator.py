@@ -436,7 +436,7 @@ class SimulatorManager:
                     if run.pinned_camera_id:
                         incident.cctv_selected_camera_id = run.pinned_camera_id
 
-                qs = suggested_questions(extraction)
+                qs = await suggested_questions(extraction, call.transcript_full)
 
                 # Audit AI update
                 ai_details = {

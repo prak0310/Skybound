@@ -8,6 +8,7 @@ import DispatchRecommendationCard from "../components/DispatchRecommendationCard
 import AuthenticityRiskPanel from "../components/AuthenticityRiskPanel";
 import CCTVPanel from "../components/CCTVPanel";
 import CorroborationPanel from "../components/CorroborationPanel";
+import LocationPanel from "../components/LocationPanel";
 import AuditTimeline from "../components/AuditTimeline";
 import { useAppStore } from "../api/store";
 
@@ -52,6 +53,7 @@ export default function DispatcherConsolePage() {
               <p className="muted" style={{ fontSize: 12 }}>Start a scenario to enable these actions.</p>
             )}
           </div>
+          <CorroborationPanel />
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -64,7 +66,7 @@ export default function DispatcherConsolePage() {
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <AuthenticityRiskPanel />
           <CCTVPanel />
-          <CorroborationPanel />
+          <LocationPanel />
         </div>
       </div>
 
