@@ -15,6 +15,8 @@ import { useAppStore } from "../api/store";
 export default function DispatcherConsolePage() {
   const sendControl = useAppStore((s) => s.sendControl);
   const wsStatus = useAppStore((s) => s.wsStatus);
+  const incidentId = useAppStore((s) => s.incidentId);
+  const canUseScenarioControls = wsStatus === "connected" && Boolean(incidentId);
 
   return (
     <div className="container">
@@ -31,8 +33,8 @@ export default function DispatcherConsolePage() {
                 type="button"
                 className="btn"
                 onClick={() => sendControl({ type: "request_verification" })}
-                disabled={wsStatus !== "connected"}
-                title={wsStatus !== "connected" ? "Start a scenario first" : undefined}
+                disabled={!canUseScenarioControls}
+                title={!canUseScenarioControls ? "Scenario controls require an active simulated scenario" : undefined}
               >
                 Request Verification
               </button>
@@ -40,8 +42,8 @@ export default function DispatcherConsolePage() {
                 type="button"
                 className="btn"
                 onClick={() => sendControl({ type: "dispatcher_note", text: "Caller calm; continuing to gather details." })}
-                disabled={wsStatus !== "connected"}
-                title={wsStatus !== "connected" ? "Start a scenario first" : undefined}
+                disabled={!canUseScenarioControls}
+                title={!canUseScenarioControls ? "Scenario controls require an active simulated scenario" : undefined}
               >
                 Add Note (demo)
               </button>
@@ -49,8 +51,8 @@ export default function DispatcherConsolePage() {
             <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
               Notes and verification requests are logged and can increase scrutiny.
             </p>
-            {wsStatus !== "connected" && (
-              <p className="muted" style={{ fontSize: 12 }}>Start a scenario to enable these actions.</p>
+            {!canUseScenarioControls && (
+              <p className="muted" style={{ fontSize: 12 }}>Realtime transcription is active; scenario actions are disabled.</p>
             )}
           </div>
           <CorroborationPanel />
@@ -74,4 +76,3 @@ export default function DispatcherConsolePage() {
     </div>
   );
 }
-

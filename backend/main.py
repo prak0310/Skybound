@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 from datetime import datetime
 from pathlib import Path
@@ -9,6 +11,8 @@ from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconn
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from sqlmodel import Session, select
+import websockets
+from websockets.exceptions import ConnectionClosed
 
 from db import get_session, init_db
 from firebase_auth import verify_firebase_token
@@ -55,6 +59,8 @@ app.add_middleware(
 )
 
 sim_manager = SimulatorManager(data_dir=DATA_DIR, media_dir=MEDIA_DIR)
+OPENAI_REALTIME_WS_URL = "wss://api.openai.com/v1/realtime?intent=transcription"
+TRANSCRIBE_SAMPLE_RATE = 24000
 
 
 @app.on_event("startup")
@@ -312,5 +318,153 @@ async def ws_call(ws: WebSocket, call_session_id: str) -> None:
         pass
     finally:
         await sim_manager.unregister_ws(call_session_id, ws)
+
+
+@app.websocket("/ws/transcription")
+async def ws_transcription(ws: WebSocket) -> None:
+    await ws.accept()
+
+    api_key = get_effective_api_key()
+    if not api_key:
+        await ws.send_json(
+            {
+                "type": "error",
+                "message": "OPENAI_API_KEY is not configured on the backend.",
+            }
+        )
+        await ws.close(code=1011)
+        return
+
+    started_at = datetime.utcnow()
+    upstream: websockets.WebSocketClientProtocol | None = None
+    upstream_reader: asyncio.Task[None] | None = None
+    live_text = ""
+
+    async def close_upstream() -> None:
+        nonlocal upstream, upstream_reader
+        if upstream_reader:
+            upstream_reader.cancel()
+            await asyncio.gather(upstream_reader, return_exceptions=True)
+            upstream_reader = None
+        if upstream:
+            try:
+                await upstream.close()
+            except Exception:
+                pass
+            upstream = None
+
+    async def forward_upstream() -> None:
+        nonlocal live_text
+        assert upstream is not None
+        try:
+            while True:
+                raw = await upstream.recv()
+                event = json.loads(raw)
+                event_type = str(event.get("type") or "")
+
+                if event_type == "conversation.item.input_audio_transcription.delta":
+                    delta = str(event.get("delta") or "")
+                    if delta:
+                        live_text += delta
+                        await ws.send_json(
+                            {
+                                "type": "transcription_delta",
+                                "delta": delta,
+                                "text": live_text,
+                            }
+                        )
+                elif event_type == "conversation.item.input_audio_transcription.completed":
+                    transcript = str(event.get("transcript") or "").strip()
+                    t_offset_sec = int((datetime.utcnow() - started_at).total_seconds())
+                    if transcript:
+                        await ws.send_json(
+                            {
+                                "type": "transcription_completed",
+                                "transcript": transcript,
+                                "t_offset_sec": t_offset_sec,
+                            }
+                        )
+                    live_text = ""
+                elif event_type == "error":
+                    await ws.send_json(
+                        {
+                            "type": "error",
+                            "message": str(event),
+                        }
+                    )
+        except ConnectionClosed:
+            pass
+        except Exception as exc:
+            await ws.send_json({"type": "error", "message": str(exc)})
+
+    try:
+        while True:
+            msg = await ws.receive_json()
+            if not isinstance(msg, dict):
+                continue
+
+            msg_type = str(msg.get("type") or "")
+
+            if msg_type == "start":
+                if upstream is not None:
+                    continue
+
+                upstream = await websockets.connect(
+                    OPENAI_REALTIME_WS_URL,
+                    additional_headers={"Authorization": f"Bearer {api_key}"},
+                )
+                await upstream.send(
+                    json.dumps(
+                        {
+                            "type": "session.update",
+                            "session": {
+                                "type": "transcription",
+                                "audio": {
+                                    "input": {
+                                        "format": {
+                                            "type": "audio/pcm",
+                                            "rate": TRANSCRIBE_SAMPLE_RATE,
+                                        },
+                                        "transcription": {
+                                            "model": "gpt-4o-transcribe"
+                                        },
+                                        "turn_detection": {
+                                            "type": "server_vad",
+                                            "threshold": 0.5,
+                                            "prefix_padding_ms": 200,
+                                            "silence_duration_ms": 250,
+                                        },
+                                    }
+                                },
+                            },
+                        }
+                    )
+                )
+                upstream_reader = asyncio.create_task(forward_upstream())
+                await ws.send_json({"type": "transcription_started"})
+
+            elif msg_type == "audio_chunk":
+                if upstream is None:
+                    continue
+                audio_b64 = msg.get("audio")
+                if not isinstance(audio_b64, str) or not audio_b64:
+                    continue
+                await upstream.send(
+                    json.dumps(
+                        {
+                            "type": "input_audio_buffer.append",
+                            "audio": audio_b64,
+                        }
+                    )
+                )
+
+            elif msg_type == "stop":
+                await close_upstream()
+                await ws.send_json({"type": "transcription_stopped"})
+                break
+    except WebSocketDisconnect:
+        pass
+    finally:
+        await close_upstream()
 
         
