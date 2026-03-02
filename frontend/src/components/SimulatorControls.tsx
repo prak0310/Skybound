@@ -5,6 +5,7 @@ export default function SimulatorControls() {
   const start = useAppStore((s) => s.start);
   const stop = useAppStore((s) => s.stop);
   const wsStatus = useAppStore((s) => s.wsStatus);
+  const transcriptionStartedAt = useAppStore((s) => s.transcriptionStartedAt);
   const [clockNow, setClockNow] = useState(() => new Date());
 
   const isTranscriptionActive = wsStatus !== "disconnected";
@@ -19,6 +20,15 @@ export default function SimulatorControls() {
     const seconds = String(clockNow.getSeconds()).padStart(2, "0");
     return `${hours}:${minutes}:${seconds}`;
   }, [clockNow]);
+  const formattedDuration = useMemo(() => {
+    if (!transcriptionStartedAt) return "00:00";
+    const started = new Date(transcriptionStartedAt).getTime();
+    const now = clockNow.getTime();
+    const totalSec = Math.max(0, Math.floor((now - started) / 1000));
+    const mins = String(Math.floor(totalSec / 60)).padStart(2, "0");
+    const secs = String(totalSec % 60).padStart(2, "0");
+    return `${mins}:${secs}`;
+  }, [clockNow, transcriptionStartedAt]);
 
   useEffect(() => {
     const timerId = window.setInterval(() => {
@@ -31,11 +41,15 @@ export default function SimulatorControls() {
   return (
     <div className="card simulator-card">
       <h3>Realtime Transcription</h3>
-      <div className="row simulator-row">
-        <div className="row simulator-options">
+      <div className="row simulator-main-row">
+        <div className="row simulator-meta">
           <span className={`pill status-pill status-${wsStatus}`}>
             <span className="muted">Status</span>
             <span className="mono">{statusPill}</span>
+          </span>
+          <span className={`pill scenario-timer ${isTranscriptionActive ? "live" : "idle"}`}>
+            <span className="muted">Time</span>
+            <span className="mono">{formattedClock}</span>
           </span>
         </div>
         <div className="row simulator-actions">
@@ -58,8 +72,8 @@ export default function SimulatorControls() {
             Stop
           </button>
           <span className={`pill scenario-timer ${isTranscriptionActive ? "live" : "idle"}`}>
-            <span className="muted">Time</span>
-            <span className="mono">{formattedClock}</span>
+            <span className="muted">Duration</span>
+            <span className="mono">{formattedDuration}</span>
           </span>
         </div>
       </div>

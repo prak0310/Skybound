@@ -32,9 +32,8 @@ export default function App() {
         <div className="topbar">
           <div className="brand">
             <div className="title">SignalSanctum</div>
-            <div className="subtitle">Dispatch Copilot MVP (offline simulated)</div>
           </div>
-          <div className="nav">
+          <div className="nav topbar-main-nav">
             <NavLink to="/" end className={({ isActive }) => (isActive ? "active" : "")}>
               Console
             </NavLink>
@@ -51,7 +50,7 @@ export default function App() {
             ) : null}
           </div>
           {user && (
-            <div className="nav">
+            <div className="nav topbar-user-nav">
               <div className="pill">
                 <span className="mono" style={{ fontSize: 11 }}>
                   {user.email || user.uid}
@@ -83,4 +82,3 @@ export default function App() {
     </div>
   );
 }
-

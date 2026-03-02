@@ -16,8 +16,9 @@ type State = {
   incidentId?: string;
   callSessionId?: string;
   wsStatus: WsStatus;
+  transcriptionStartedAt?: string;
 
-  transcript: Array<{ t_offset_sec: number; text: string }>;
+  transcript: Array<{ t_offset_sec: number; text: string; ts_iso: string }>;
   liveTranscript: string;
   extraction?: NonNullable<IncidentUpdate["extraction"]>;
   dispatchRec?: NonNullable<IncidentUpdate["dispatch_recommendation"]>;
@@ -140,6 +141,7 @@ export const useAppStore = create<State>((set, get) => ({
   setCctvAvailable: (v) => set({ cctv_available: v }),
 
   wsStatus: "disconnected",
+  transcriptionStartedAt: undefined,
   transcript: [],
   liveTranscript: "",
   questions: [],
@@ -150,6 +152,7 @@ export const useAppStore = create<State>((set, get) => ({
   start: async () => {
     set({
       wsStatus: "connecting",
+      transcriptionStartedAt: undefined,
       incidentId: undefined,
       callSessionId: undefined,
       transcript: [],
@@ -165,7 +168,7 @@ export const useAppStore = create<State>((set, get) => ({
 
     const ws = new WebSocket(transcriptionWsUrl());
     ws.onopen = () => {
-      set({ wsStatus: "connected" });
+      set({ wsStatus: "connected", transcriptionStartedAt: new Date().toISOString() });
       ws.send(JSON.stringify({ type: "start" }));
       void startMicCapture(ws).catch(async (err) => {
         await stopMicCapture();
@@ -187,11 +190,11 @@ export const useAppStore = create<State>((set, get) => ({
     };
     ws.onclose = () => {
       void stopMicCapture();
-      set({ wsStatus: "disconnected", ws: undefined, liveTranscript: "" });
+      set({ wsStatus: "disconnected", ws: undefined, liveTranscript: "", transcriptionStartedAt: undefined });
     };
     ws.onerror = () => {
       void stopMicCapture();
-      set({ wsStatus: "disconnected", ws: undefined, liveTranscript: "" });
+      set({ wsStatus: "disconnected", ws: undefined, liveTranscript: "", transcriptionStartedAt: undefined });
     };
     ws.onmessage = (ev) => {
       let msg: Record<string, unknown>;
@@ -210,8 +213,9 @@ export const useAppStore = create<State>((set, get) => ({
         const transcriptText = typeof msg.transcript === "string" ? msg.transcript.trim() : "";
         if (!transcriptText) return;
         const t_offset_sec = Number.isFinite(Number(msg.t_offset_sec)) ? Number(msg.t_offset_sec) : 0;
+        const ts_iso = new Date().toISOString();
         set((s) => ({
-          transcript: [...s.transcript, { t_offset_sec, text: transcriptText }],
+          transcript: [...s.transcript, { t_offset_sec, text: transcriptText, ts_iso }],
           liveTranscript: "",
         }));
         return;
@@ -241,7 +245,7 @@ export const useAppStore = create<State>((set, get) => ({
       ws.close();
     }
     await stopMicCapture();
-    set({ wsStatus: "disconnected", ws: undefined, liveTranscript: "" });
+    set({ wsStatus: "disconnected", ws: undefined, liveTranscript: "", transcriptionStartedAt: undefined });
   },
 
   sendControl: (msg) => {
