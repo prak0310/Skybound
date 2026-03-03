@@ -17,12 +17,9 @@ export default function AuthenticityRiskPanel() {
 
   return (
     <div className={`card risk-card risk-${riskClass}`}>
-      <h3>Signal Integrity / Authenticity Risk</h3>
+      <h3>Priority Score</h3>
       <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
         <div>
-          <div className="muted" style={{ fontSize: 12 }}>
-            Score (0–100) — not lie detection
-          </div>
           <div className="mono risk-score-value" style={{ color: meta.color }}>
             {score}
           </div>
