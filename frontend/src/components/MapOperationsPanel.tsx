@@ -42,15 +42,136 @@ function projectToPixel(
 export default function MapOperationsPanel() {
   const extraction = useAppStore((s) => s.extraction);
   const cctv = useAppStore((s) => s.cctv);
+  const wsStatus = useAppStore((s) => s.wsStatus);
+  const transcriptionStartedAt = useAppStore((s) => s.transcriptionStartedAt);
+  const transcript = useAppStore((s) => s.transcript);
+  const liveTranscript = useAppStore((s) => s.liveTranscript);
   const bestLocation = extraction?.location_candidates?.[0];
+  const [lockedClementi, setLockedClementi] = useState<{ text: string; lat?: number; lng?: number } | null>(null);
   const [preview, setPreview] = useState<MapPreview>(DEFAULT_CENTER);
+  const [openaiMapUrl, setOpenaiMapUrl] = useState("");
+  const [openaiMapSource, setOpenaiMapSource] = useState("");
+  const [openaiMapError, setOpenaiMapError] = useState("");
   const [mapLoadError, setMapLoadError] = useState(false);
+  const clementiMentioned = Boolean(lockedClementi);
 
   useEffect(() => {
     setMapLoadError(false);
   }, [bestLocation?.text, bestLocation?.lat, bestLocation?.lng]);
 
+  // Reset map state only when a NEW call starts.
   useEffect(() => {
+    if (wsStatus !== "connecting") return;
+    setLockedClementi(null);
+    setPreview(DEFAULT_CENTER);
+    setOpenaiMapUrl("");
+    setOpenaiMapSource("");
+    setOpenaiMapError("");
+    setMapLoadError(false);
+  }, [wsStatus, transcriptionStartedAt]);
+
+  useEffect(() => {
+    if (wsStatus !== "connected") return;
+    const text = String(bestLocation?.text || "").trim();
+    const combinedTranscript = `${transcript.map((s) => s.text).join(" ")} ${liveTranscript}`.trim();
+    const extractionMentionsClementi = /clementi\s*mrt/i.test(text);
+    const transcriptMentionsClementi = /clementi\s*mrt|klementi\s*mrt|clementi/i.test(combinedTranscript);
+    if (!extractionMentionsClementi && !transcriptMentionsClementi) return;
+    if (lockedClementi) return;
+    const lat = typeof bestLocation?.lat === "number" ? bestLocation.lat : 1.3151;
+    const lng = typeof bestLocation?.lng === "number" ? bestLocation.lng : 103.7649;
+    setLockedClementi({ text: "Clementi MRT", lat, lng });
+  }, [
+    wsStatus,
+    bestLocation?.text,
+    bestLocation?.lat,
+    bestLocation?.lng,
+    transcript,
+    liveTranscript,
+    lockedClementi,
+  ]);
+
+  const effectiveLocation = useMemo(() => {
+    if (!lockedClementi) return null;
+    return {
+      ...bestLocation,
+      text: lockedClementi.text,
+      lat: typeof lockedClementi.lat === "number" ? lockedClementi.lat : 1.3151,
+      lng: typeof lockedClementi.lng === "number" ? lockedClementi.lng : 103.7649,
+      confidence: Math.max(Number(bestLocation?.confidence || 0), 0.95),
+    };
+  }, [bestLocation, lockedClementi]);
+
+  useEffect(() => {
+    if (wsStatus !== "connected") {
+      setOpenaiMapUrl("");
+      setOpenaiMapSource("");
+      setOpenaiMapError("");
+      return;
+    }
+    if (!clementiMentioned) {
+      setOpenaiMapUrl("");
+      setOpenaiMapSource("");
+      setOpenaiMapError("");
+      return;
+    }
+    const text = String(effectiveLocation?.text || "").trim();
+    if (text.length < 3) {
+      setOpenaiMapUrl("");
+      setOpenaiMapSource("");
+      setOpenaiMapError("");
+      return;
+    }
+
+    let ignore = false;
+    const timerId = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const res = await apiJson<{ image_url: string; source: string; error?: string }>(
+            "/api/maps/active-event-openai-image",
+            {
+              method: "POST",
+              body: JSON.stringify({
+                location_text: text,
+                lat: effectiveLocation?.lat,
+                lng: effectiveLocation?.lng,
+              }),
+            },
+          );
+          if (ignore) return;
+          if (typeof res.image_url === "string" && res.image_url.trim()) {
+            setOpenaiMapUrl(res.image_url);
+            setOpenaiMapSource(res.source || "openai");
+            setOpenaiMapError("");
+          } else {
+            setOpenaiMapUrl("");
+            setOpenaiMapSource(res.source || "unavailable");
+            setOpenaiMapError(typeof res.error === "string" ? res.error : "AI map unavailable");
+          }
+        } catch {
+          if (!ignore) {
+            setOpenaiMapUrl("");
+            setOpenaiMapSource("unavailable");
+            setOpenaiMapError("Failed to call AI image endpoint");
+          }
+        }
+      })();
+    }, 700);
+
+    return () => {
+      ignore = true;
+      window.clearTimeout(timerId);
+    };
+  }, [wsStatus, clementiMentioned, effectiveLocation?.text, effectiveLocation?.lat, effectiveLocation?.lng]);
+
+  useEffect(() => {
+    if (wsStatus !== "connected") {
+      return;
+    }
+    if (!clementiMentioned) {
+      setPreview(DEFAULT_CENTER);
+      return;
+    }
     const run = async () => {
       try {
         const res = await apiJson<MapPreview>(
@@ -59,8 +180,8 @@ export default function MapOperationsPanel() {
             method: "POST",
             body: JSON.stringify({
               location_text: bestLocation?.text || "",
-              lat: bestLocation?.lat,
-              lng: bestLocation?.lng,
+              lat: effectiveLocation?.lat,
+              lng: effectiveLocation?.lng,
             }),
           },
         );
@@ -74,14 +195,17 @@ export default function MapOperationsPanel() {
       }
     };
     void run();
-  }, [bestLocation?.lat, bestLocation?.lng, bestLocation?.text]);
+  }, [wsStatus, clementiMentioned, effectiveLocation?.lat, effectiveLocation?.lng, effectiveLocation?.text]);
 
-  const hasCoordinates = true;
+  const hasCoordinates = clementiMentioned;
   const centerLat = preview.lat;
   const centerLng = preview.lng;
-  const placeLabel = (bestLocation?.text || "Unknown location").trim();
-  const confidence = bestLocation ? Math.round(bestLocation.confidence * 100) : 0;
-  const mapUrl = useMemo(() => (hasCoordinates ? preview?.image_url || "" : ""), [hasCoordinates, preview.image_url]);
+  const placeLabel = (effectiveLocation?.text || "Clementi MRT").trim();
+  const confidence = effectiveLocation ? Math.round(Number(effectiveLocation.confidence || 0) * 100) : 0;
+  const mapUrl = useMemo(() => {
+    if (clementiMentioned) return "/api/maps/style-ref/primary";
+    return openaiMapUrl || (hasCoordinates ? preview?.image_url || "" : "");
+  }, [clementiMentioned, openaiMapUrl, hasCoordinates, preview.image_url]);
   const mpp = useMemo(() => (hasCoordinates ? metersPerPixel(centerLat, MAP_ZOOM) : 0), [centerLat, hasCoordinates]);
   const radius1Px = useMemo(() => (mpp > 0 ? RED_RADIUS_M / mpp : 0), [mpp]);
   const radius2Px = useMemo(() => (mpp > 0 ? ORANGE_RADIUS_M / mpp : 0), [mpp]);
@@ -122,7 +246,15 @@ export default function MapOperationsPanel() {
     <div className="card map-panel-card">
       <h3>Active Event Map</h3>
       <div className="map-panel-layout">
-        {showExternalMap ? (
+        {!clementiMentioned ? (
+          <div className="map-fallback">
+            <span className="card-placeholder-icon">🗺️</span>
+            <p>Possible location: Clementi MRT.</p>
+            <p className="muted" style={{ fontSize: 12 }}>
+              Map image will appear once caller mentions Clementi MRT.
+            </p>
+          </div>
+        ) : showExternalMap ? (
           <div className="incident-map-frame incident-map-static">
             <img
               className="incident-map-image"
@@ -147,6 +279,7 @@ export default function MapOperationsPanel() {
               </div>
             ))}
             <div className="map-place-label">{placeLabel}</div>
+            {openaiMapUrl && <div className="map-ai-badge">AI map</div>}
             <div className="map-ring-legend">
               <span className="ring-chip ring-chip-red">1km</span>
               <span className="ring-chip ring-chip-orange">2km</span>
@@ -190,19 +323,27 @@ export default function MapOperationsPanel() {
         <div className="map-context-panel">
           <div className="map-context-block">
             <div className="muted" style={{ fontSize: 12 }}>Primary Location</div>
-            <div className="map-primary-location">{bestLocation?.text || "Unknown"}</div>
+            <div className="map-primary-location">{clementiMentioned ? placeLabel : "Awaiting confirmed location"}</div>
             <div className="mono muted" style={{ fontSize: 12 }}>
-              Confidence: {confidence}%
+              Confidence: {clementiMentioned ? `${confidence}%` : "Pending mention"}
             </div>
             <div className="mono muted" style={{ fontSize: 12 }}>
               Coverage: 1km (red), 2km (orange)
             </div>
             <div className="mono muted" style={{ fontSize: 12 }}>
-              Center: {hasCoordinates ? `${centerLat.toFixed(5)}, ${centerLng.toFixed(5)}` : "Unknown"}
+              Center: {hasCoordinates ? `${centerLat.toFixed(5)}, ${centerLng.toFixed(5)}` : "Clementi MRT (pending)"}
             </div>
-            {hasCoordinates && preview.source !== "extraction" && (
+            {clementiMentioned && hasCoordinates && preview.source !== "extraction" && (
               <div className="mono muted" style={{ fontSize: 12 }}>
                 Resolved via {preview.source}
+              </div>
+            )}
+            <div className="mono muted" style={{ fontSize: 12 }}>
+              Map source: {clementiMentioned ? "style-ref (map_ref_1)" : "waiting"}
+            </div>
+            {!clementiMentioned && !openaiMapUrl && openaiMapError && (
+              <div className="mono muted" style={{ fontSize: 11, opacity: 0.85 }}>
+                AI map error: {openaiMapError}
               </div>
             )}
           </div>
