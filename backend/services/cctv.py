@@ -118,6 +118,119 @@ def _tokens(s: str) -> set[str]:
     return {t for t in re.findall(r"[a-z0-9]+", s.lower()) if len(t) > 2}
 
 
+def _location_tokens(s: str) -> set[str]:
+    """Tokens useful for matching location names (allow 2-letter like MRT)."""
+    return {t for t in re.findall(r"[a-z0-9]+", s.lower()) if len(t) >= 2}
+
+
+def _parse_media_stem(stem: str) -> tuple[str, Optional[int], Optional[int]]:
+    """
+    Parse a stem like "Clementi MRT Station - 1230 1330" into
+    (location_part, start_minutes_since_midnight, end_minutes_since_midnight).
+    """
+    # Match " - 1230 1330" or " - 12:30 13:30" at the end.
+    time_part = re.search(r"\s*-\s*(\d{3,4})\s+(\d{3,4})\s*$", stem)
+    if time_part:
+        try:
+            s1, s2 = time_part.group(1), time_part.group(2)
+            start_m = int(s1[:-2]) * 60 + int(s1[-2:])
+            end_m = int(s2[:-2]) * 60 + int(s2[-2:])
+            if 0 <= start_m < 24 * 60 and 0 <= end_m < 24 * 60:
+                location_part = stem[: time_part.start()].strip()
+                return location_part, start_m, end_m
+        except (ValueError, IndexError):
+            pass
+    location_part = stem.strip()
+    return location_part, None, None
+
+
+def select_cctv_media_by_location_and_time(
+    media_dir: Path,
+    location_text: str,
+    time_reference: dict[str, Any],
+    now: datetime,
+) -> list[dict[str, Any]]:
+    """
+    Scan media_dir/cctv for MP4 files whose filename matches location and time.
+    Filenames expected like: "Clementi MRT Station - 1230 1330.mp4".
+    Returns list of { camera_id, name, distance_m, video_path, time_window }.
+    """
+    cctv_dir = media_dir / "cctv"
+    if not cctv_dir.is_dir():
+        return []
+
+    loc_tokens = _location_tokens((location_text or "").strip())
+    if not loc_tokens:
+        return []
+
+    # Target time: for CCTV we want the moment of the incident.
+    tref_type = str(time_reference.get("type") or "UNKNOWN").upper()
+    minutes_ago = time_reference.get("minutes_ago")
+    if tref_type == "MINUTES_AGO" and isinstance(minutes_ago, (int, float)) and minutes_ago >= 0:
+        target = now - timedelta(minutes=int(minutes_ago))
+    else:
+        target = now
+
+    target_minutes = target.hour * 60 + target.minute
+
+    candidates: list[tuple[float, Path, str, Optional[int], Optional[int]]] = []  # (score, path, location_part, start_m, end_m)  # score, path, location_part, start_m, end_m
+    for ext in ("*.mp4", "*.MP4", "*.mov", "*.MOV"):
+        for path in cctv_dir.glob(ext):
+            if not path.is_file():
+                continue
+            stem = path.stem
+            location_part, start_m, end_m = _parse_media_stem(stem)
+            file_loc_tokens = _location_tokens(location_part)
+            overlap = len(loc_tokens & file_loc_tokens) / max(1, len(loc_tokens))
+            if overlap < 0.3:
+                continue
+
+            # Prefer clips whose time window contains target (time-of-day).
+            time_score = 0.0
+            if start_m is not None and end_m is not None:
+                if end_m <= start_m:
+                    end_m = end_m + 24 * 60
+                target_m = target_minutes
+                if target_m < start_m:
+                    target_m += 24 * 60
+                if start_m <= target_m < end_m:
+                    time_score = 2.0
+                else:
+                    # Distance from target to window (minutes)
+                    dist = min(abs(target_m - start_m), abs(target_m - end_m))
+                    time_score = max(0.0, 1.0 - dist / 120.0)
+
+            score = overlap + time_score
+            candidates.append((score, path, location_part, start_m, end_m))
+
+    candidates.sort(key=lambda x: (-x[0], x[1].name))
+    out: list[dict[str, Any]] = []
+    seen_stems: set[str] = set()
+    for score, path, location_part, start_m, end_m in candidates[:12]:
+        stem = path.stem
+        if stem in seen_stems:
+            continue
+        seen_stems.add(stem)
+        rel = path.relative_to(media_dir)
+        video_path = rel.as_posix()
+        time_window: dict[str, str] = {}
+        if start_m is not None and end_m is not None:
+            day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+            start_dt = day + timedelta(minutes=start_m)
+            end_dt = day + timedelta(minutes=end_m)
+            if end_dt <= start_dt:
+                end_dt += timedelta(days=1)
+            time_window = {"start": start_dt.isoformat(), "end": end_dt.isoformat()}
+        out.append({
+            "camera_id": stem,
+            "name": location_part,
+            "distance_m": 0.0,
+            "video_path": video_path,
+            "time_window": time_window,
+        })
+    return out
+
+
 def _extract_clip_window(path: Path) -> Optional[tuple[int, int]]:
     stem = path.stem
     explicit = _extract_window_from_text(datetime.utcnow(), stem)

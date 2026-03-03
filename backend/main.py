@@ -32,9 +32,10 @@ from services.seed import seed_cameras
 from services.simulator import SimulatorManager
 from services.llm import get_effective_api_key, set_runtime_api_key
 from services.scoring import priority_from_risk
-from services.extraction import Gazetteer
+from services.extraction import Gazetteer, parse_minutes_ago
 from services.ai_extraction import extract_incident_information
 from services.ai_questions import generate_dispatcher_questions
+from services.cctv import select_cctv_media_by_location_and_time
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -341,6 +342,14 @@ async def live_analyze(
                 lng = p.lng
                 break
 
+    # Time reference: use AI value or fallback to parsing "X mins ago" from transcript.
+    tref = incident_state.get("time_reference") or {}
+    if str(tref.get("type") or "").upper() == "UNKNOWN":
+        mins_ago = parse_minutes_ago(transcript_full)
+        if mins_ago is not None:
+            tref = {"type": "MINUTES_AGO", "minutes_ago": mins_ago}
+    incident_state["time_reference"] = tref
+
     incident_type = str(incident_state.get("incident_type") or "OTHER")
     priority_level = str(incident_state.get("priority_level") or "P3")
 
@@ -351,11 +360,20 @@ async def live_analyze(
     hazards = [str(h) for h in hazards_raw] if isinstance(hazards_raw, list) else []
 
     suspects_src = incident_state.get("suspects") or {}
+    vehicles_src = incident_state.get("vehicles") or {}
+    vehicle_parts = []
+    if vehicles_src.get("color"):
+        vehicle_parts.append(str(vehicles_src["color"]))
+    if vehicles_src.get("type"):
+        vehicle_parts.append(str(vehicles_src["type"]))
+    if vehicles_src.get("plate_partial"):
+        vehicle_parts.append(f"plate {vehicles_src['plate_partial']}")
+    vehicle_str = " ".join(vehicle_parts) if vehicle_parts else None
     suspects = {
         "count": suspects_src.get("count"),
         "description": suspects_src.get("description"),
         "direction": suspects_src.get("direction_of_travel"),
-        "vehicle": None,
+        "vehicle": vehicle_str,
     }
 
     victims_src = incident_state.get("victims") or {}
@@ -416,54 +434,37 @@ async def live_analyze(
         ],
     }
 
-    # 4) CCTV selection rules based on location + time_reference.
+    # 4) CCTV: filter media files by location words + time from transcript.
     cctv_payload: dict[str, Any] = {"triggered": False}
-    if lat is not None and lng is not None and loc_conf > 0.7:
+    if loc_text and loc_conf > 0.3:
         tref = incident_state.get("time_reference") or {}
-        tref_type = str(tref.get("type") or "UNKNOWN").upper()
-        minutes_ago = tref.get("minutes_ago")
-
-        start = now
-        end = now
-        if tref_type == "NOW":
-            # now - 120s .. now
-            from datetime import timedelta
-
-            start = now - timedelta(seconds=120)
-            end = now
-        elif tref_type == "MINUTES_AGO" and isinstance(minutes_ago, int) and minutes_ago >= 0:
-            from datetime import timedelta
-
-            start = now - timedelta(minutes=minutes_ago + 2)
-            end = now - timedelta(minutes=max(0, minutes_ago - 1))
-
-        cams = session.exec(select(Camera)).all()
-        # Sort by distance; we can reuse haversine logic via /api/cameras/nearby
-        # but here we simply approximate by calling the DB list and filtering.
-        # The /api/cameras/nearby endpoint already uses haversine, so this is
-        # consistent with the rest of the backend.
-        from services.cctv import haversine_m as _hv
-
-        nearby: list[dict[str, Any]] = []
-        for c in cams:
-            d = _hv(lat, lng, c.lat, c.lng)
-            if d <= 300.0:
-                nearby.append(
-                    {
-                        "camera_id": c.camera_id,
-                        "name": c.name,
-                        "distance_m": float(round(d, 1)),
-                        "video_path": c.video_path,
-                    }
-                )
-        nearby.sort(key=lambda r: r["distance_m"])
-        nearby = nearby[:12]
-
-        cctv_payload = {
-            "triggered": bool(nearby),
-            "time_window": {"start": start.isoformat(), "end": end.isoformat()},
-            "nearby_cameras": nearby,
-        }
+        nearby = select_cctv_media_by_location_and_time(
+            media_dir=MEDIA_DIR,
+            location_text=loc_text,
+            time_reference=tref,
+            now=now,
+        )
+        if nearby:
+            # Use first clip's time_window if present; else derive from time_reference.
+            first_window = nearby[0].get("time_window") or {}
+            if first_window:
+                start_s, end_s = first_window.get("start"), first_window.get("end")
+            else:
+                if str(tref.get("type") or "").upper() == "NOW":
+                    start_s = (now - timedelta(seconds=120)).isoformat()
+                    end_s = now.isoformat()
+                elif str(tref.get("type") or "").upper() == "MINUTES_AGO" and isinstance(tref.get("minutes_ago"), (int, float)):
+                    m = int(tref["minutes_ago"])
+                    start_s = (now - timedelta(minutes=m + 2)).isoformat()
+                    end_s = (now - timedelta(minutes=max(0, m - 1))).isoformat()
+                else:
+                    start_s = (now - timedelta(seconds=120)).isoformat()
+                    end_s = now.isoformat()
+            cctv_payload = {
+                "triggered": True,
+                "time_window": {"start": start_s, "end": end_s},
+                "nearby_cameras": nearby,
+            }
 
     # 5) Suggested dispatcher questions.
     questions = await generate_dispatcher_questions(incident_state)

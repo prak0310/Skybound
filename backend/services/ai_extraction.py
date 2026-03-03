@@ -15,7 +15,7 @@ _SYSTEM_PROMPT = (
     "You must ONLY return valid JSON matching the schema.\n\n"
     "Extract information from the transcript such as:\n"
     "- incident location\n"
-    "- time reference\n"
+    "- time reference: if the caller says e.g. '10 minutes ago' or '5 mins ago', set time_reference.type to MINUTES_AGO and time_reference.minutes_ago to that number; if the event is happening now, use NOW\n"
     "- emergency type\n"
     "- weapons mentioned\n"
     "- suspects\n"
@@ -92,11 +92,26 @@ Do NOT add any extra keys.
 """
 
 
+def _merge_text_additive(prev_s: str | None, new_s: str | None) -> str | None:
+    """Merge two strings additively: prev + new, avoiding duplicate or overwrite."""
+    if not (new_s and str(new_s).strip()):
+        return prev_s
+    new_s = str(new_s).strip()
+    if not (prev_s and str(prev_s).strip()):
+        return new_s
+    prev_s = str(prev_s).strip()
+    if new_s.lower() in prev_s.lower():
+        return prev_s
+    if prev_s.lower() in new_s.lower():
+        return new_s
+    return f"{prev_s}. {new_s}"
+
+
 def _merge_incident_state(prev: JsonDict, new: JsonDict) -> JsonDict:
     """
     Merge new AI output into previous incident state without overwriting
-    previously non-null values with nulls. This is a generic, conservative
-    merge used for the live-call assistant.
+    previously non-null values with nulls. For suspect description/direction
+    and vehicle fields, merge additively (append new info) instead of overwriting.
     """
 
     if not prev:
@@ -118,9 +133,20 @@ def _merge_incident_state(prev: JsonDict, new: JsonDict) -> JsonDict:
             out[key] = value
             continue
 
-        # Dict merge: recurse.
+        # Dict merge: recurse, with additive merge for text fields in suspects/vehicles.
         if isinstance(prev_val, dict) and isinstance(value, dict):
-            out[key] = _merge_incident_state(prev_val, value)
+            if key == "suspects":
+                merged = _merge_incident_state(prev_val, value)
+                # Merge description and direction additively.
+                for text_key in ("description", "direction_of_travel"):
+                    p = merged.get(text_key) or (prev_val.get(text_key) if isinstance(prev_val, dict) else None)
+                    n = value.get(text_key) if isinstance(value, dict) else None
+                    merged[text_key] = _merge_text_additive(p, n)
+                out[key] = merged
+            elif key == "vehicles":
+                out[key] = _merge_incident_state(prev_val, value)
+            else:
+                out[key] = _merge_incident_state(prev_val, value)
             continue
 
         # List merge: prefer new non-empty list, else keep previous.
