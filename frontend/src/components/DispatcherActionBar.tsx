@@ -6,7 +6,8 @@ export default function DispatcherActionBar() {
   const wsStatus = useAppStore((s) => s.wsStatus);
   const recUnits = useAppStore((s) => s.dispatchRec?.units || []);
   const dispatchAction = useAppStore((s) => s.dispatchAction);
-  const sendControl = useAppStore((s) => s.sendControl);
+  const requestVerification = useAppStore((s) => s.requestVerification);
+  const addNote = useAppStore((s) => s.addNote);
 
   const canAct = Boolean(incidentId) && wsStatus === "connected";
 
@@ -64,7 +65,7 @@ export default function DispatcherActionBar() {
           type="button"
           className="btn"
           disabled={!canAct}
-          onClick={() => sendControl({ type: "request_verification" })}
+          onClick={() => void requestVerification()}
         >
           Request Verification
         </button>
@@ -72,7 +73,7 @@ export default function DispatcherActionBar() {
           type="button"
           className="btn"
           disabled={!canAct}
-          onClick={() => sendControl({ type: "dispatcher_note", text: "Dispatcher action bar note captured." })}
+          onClick={() => void addNote("Dispatcher action bar note captured.")}
         >
           Add Note
         </button>

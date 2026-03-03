@@ -23,6 +23,8 @@ from models import (
     Camera,
     Incident,
     IncidentStatus,
+    IncidentType,
+    Priority,
     Scenario,
 )
 from schemas import IncidentActionRequest, SimStartRequest, SimStartResponse
@@ -51,6 +53,7 @@ _LIVE_STATE: dict[str, Any] = {
     "incident_state": {},
     "last_analysis_at": None,
     "last_result": None,
+    "incident_id": None,
 }
 
 # ✅ ROOT ROUTE ADDED HERE
@@ -239,6 +242,59 @@ def incident_action(
     return inc
 
 
+@app.post("/api/incidents/{incident_id}/verification")
+def incident_verification(
+    incident_id: str,
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """
+    Record a dispatcher 'request verification' event for an incident.
+    """
+    inc = session.get(Incident, incident_id)
+    if not inc:
+        raise HTTPException(status_code=404, detail="Incident not found")
+
+    session.add(
+        AuditEvent(
+            incident_id=inc.id,
+            actor=AuditActor.DISPATCHER,
+            event_type="REQUEST_VERIFICATION",
+            details={},
+        )
+    )
+    session.commit()
+    return {"ok": True}
+
+
+@app.post("/api/incidents/{incident_id}/note")
+def incident_note(
+    incident_id: str,
+    body: dict[str, Any],
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """
+    Record a free-text dispatcher note on an incident.
+    """
+    inc = session.get(Incident, incident_id)
+    if not inc:
+        raise HTTPException(status_code=404, detail="Incident not found")
+
+    text = str(body.get("text") or "").strip()[:400]
+    if not text:
+        raise HTTPException(status_code=400, detail="text is required")
+
+    session.add(
+        AuditEvent(
+            incident_id=inc.id,
+            actor=AuditActor.DISPATCHER,
+            event_type="NOTE",
+            details={"text": text},
+        )
+    )
+    session.commit()
+    return {"ok": True}
+
+
 @app.post("/api/simulate/start", response_model=SimStartResponse)
 async def simulate_start(
     req: SimStartRequest,
@@ -279,7 +335,27 @@ def live_reset() -> dict[str, Any]:
     _LIVE_STATE["incident_state"] = {}
     _LIVE_STATE["last_analysis_at"] = None
     _LIVE_STATE["last_result"] = None
+    _LIVE_STATE["incident_id"] = None
     return {"ok": True}
+
+
+@app.post("/api/live/start")
+def live_start(session: Session = Depends(get_session)) -> dict[str, Any]:
+    """
+    Create a fresh Incident row for a mic-based live call and bind it to the
+    in-memory live state so dispatcher actions can target a real incident_id.
+    """
+    inc = Incident(status=IncidentStatus.NEW)
+    session.add(inc)
+    session.commit()
+    session.refresh(inc)
+
+    _LIVE_STATE["incident_state"] = {}
+    _LIVE_STATE["last_analysis_at"] = None
+    _LIVE_STATE["last_result"] = None
+    _LIVE_STATE["incident_id"] = inc.id
+
+    return {"incident_id": inc.id}
 
 
 @app.post("/api/live/analyze")
@@ -319,6 +395,7 @@ async def live_analyze(
             return cached
 
     prev_state = _LIVE_STATE.get("incident_state") or {}
+    live_incident_id = _LIVE_STATE.get("incident_id")
     incident_state = await extract_incident_information(
         transcript=transcript_full[-2400:],
         previous_state=prev_state,
@@ -467,10 +544,44 @@ async def live_analyze(
                 "nearby_cameras": nearby,
             }
 
-    # 5) Suggested dispatcher questions.
+    # 5) Persist live incident fields into the Incident row (for Incidents list & actions).
+    if isinstance(live_incident_id, str):
+        inc = session.get(Incident, live_incident_id)
+        if inc:
+            if loc_text:
+                inc.location_text = loc_text
+                inc.location_confidence = max(float(inc.location_confidence or 0.0), float(loc_conf))
+                if lat is not None and lng is not None:
+                    inc.location_lat = lat
+                    inc.location_lng = lng
+            try:
+                inc.incident_type = IncidentType(incident_type)
+            except ValueError:
+                pass
+            try:
+                inc.priority = Priority(priority_level)
+            except ValueError:
+                pass
+            inc.weapons_mentioned = weapons_mentioned
+            inc.suspects = suspects
+            inc.victims = victims
+            inc.safety_hazards = hazards
+            inc.authenticity_risk_score = int(authenticity["risk_score"])
+            inc.authenticity_reasons = list(authenticity.get("reasons") or [])
+            if cctv_payload.get("time_window"):
+                tw = cctv_payload["time_window"]
+                try:
+                    inc.cctv_time_start = datetime.fromisoformat(tw["start"])
+                    inc.cctv_time_end = datetime.fromisoformat(tw["end"])
+                except Exception:
+                    pass
+            session.add(inc)
+            session.commit()
+
+    # 6) Suggested dispatcher questions.
     questions = await generate_dispatcher_questions(incident_state)
 
-    # 6) Corroboration is minimal in live mode (no sensors wired yet).
+    # 7) Corroboration is minimal in live mode (no sensors wired yet).
     corroboration = {"score": 0.0, "signals": []}
 
     result = {

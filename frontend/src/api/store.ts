@@ -67,6 +67,8 @@ type State = {
 
   dispatchAction: (action: string, payload?: Record<string, unknown>) => Promise<void>;
   fetchIncidents: () => Promise<IncidentRow[]>;
+  requestVerification: () => Promise<void>;
+  addNote: (text: string) => Promise<void>;
 };
 
 function transcriptionWsUrl(): string {
@@ -175,10 +177,18 @@ export const useAppStore = create<State>((set, get) => ({
       // Ignore reset failures; live analysis will still work but may reuse old state.
     }
 
+    let incidentId: string | undefined;
+    try {
+      const res = await apiJson<{ incident_id: string }>("/api/live/start", { method: "POST" });
+      incidentId = res.incident_id;
+    } catch {
+      incidentId = undefined;
+    }
+
     set({
       wsStatus: "connecting",
       transcriptionStartedAt: undefined,
-      incidentId: undefined,
+      incidentId,
       callSessionId: undefined,
       transcript: [],
       liveTranscript: "",
@@ -193,7 +203,7 @@ export const useAppStore = create<State>((set, get) => ({
 
     const ws = new WebSocket(transcriptionWsUrl());
     ws.onopen = () => {
-      set({ wsStatus: "connected", transcriptionStartedAt: new Date().toISOString() });
+      set({ wsStatus: "connected", transcriptionStartedAt: new Date().toISOString(), incidentId });
       ws.send(JSON.stringify({ type: "start" }));
       void startMicCapture(ws).catch(async (err) => {
         await stopMicCapture();
@@ -366,20 +376,16 @@ export const useAppStore = create<State>((set, get) => ({
     }
   },
 
-  sendControl: (msg) => {
-    if (!get().callSessionId) return;
-    const ws = get().ws;
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    ws.send(JSON.stringify(msg));
+  sendControl: (_msg) => {
+    // Simulator-only; no-op for mic-based live mode.
   },
 
   pinCamera: (cameraId) => {
     set((s) => ({ cctv: { ...s.cctv, selectedCameraId: cameraId } }));
-    get().sendControl({ type: "pin_camera", camera_id: cameraId });
   },
 
   injectSegment: (text) => {
-    get().sendControl({ type: "inject_segment", text });
+    // Simulator-only; no-op for mic-based live mode.
   },
 
   dispatchAction: async (action, payload) => {
@@ -419,5 +425,75 @@ export const useAppStore = create<State>((set, get) => ({
 
   fetchIncidents: async () => {
     return apiJson<IncidentRow[]>("/api/incidents");
+  },
+
+  requestVerification: async () => {
+    const incidentId = get().incidentId;
+    if (!incidentId) return;
+    try {
+      await apiJson(`/api/incidents/${encodeURIComponent(incidentId)}/verification`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      set((s) => ({
+        audit: [
+          ...s.audit,
+          {
+            timestamp: new Date().toISOString(),
+            actor: "DISPATCHER",
+            event_type: "REQUEST_VERIFICATION",
+            details: {},
+          },
+        ],
+      }));
+    } catch (err) {
+      set((s) => ({
+        audit: [
+          ...s.audit,
+          {
+            timestamp: new Date().toISOString(),
+            actor: "SYSTEM",
+            event_type: "ACTION_ERROR",
+            details: { action: "REQUEST_VERIFICATION", error: String(err) },
+          },
+        ],
+      }));
+    }
+  },
+
+  addNote: async (text: string) => {
+    const incidentId = get().incidentId;
+    if (!incidentId) return;
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    try {
+      await apiJson(`/api/incidents/${encodeURIComponent(incidentId)}/note`, {
+        method: "POST",
+        body: JSON.stringify({ text: trimmed }),
+      });
+      set((s) => ({
+        audit: [
+          ...s.audit,
+          {
+            timestamp: new Date().toISOString(),
+            actor: "DISPATCHER",
+            event_type: "NOTE",
+            details: { text: trimmed },
+          },
+        ],
+      }));
+    } catch (err) {
+      set((s) => ({
+        audit: [
+          ...s.audit,
+          {
+            timestamp: new Date().toISOString(),
+            actor: "SYSTEM",
+            event_type: "ACTION_ERROR",
+            details: { action: "NOTE", error: String(err) },
+          },
+        ],
+      }));
+    }
   },
 }));
