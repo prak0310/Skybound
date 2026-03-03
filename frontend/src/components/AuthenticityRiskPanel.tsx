@@ -13,20 +13,21 @@ export default function AuthenticityRiskPanel() {
   const reasons = auth?.reasons ?? [];
 
   const meta = useMemo(() => riskLabel(score), [score]);
+  const riskClass = score >= 60 ? "high" : score >= 30 ? "moderate" : "low";
 
   return (
-    <div className="card">
+    <div className={`card risk-card risk-${riskClass}`}>
       <h3>Signal Integrity / Authenticity Risk</h3>
       <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
         <div>
           <div className="muted" style={{ fontSize: 12 }}>
             Score (0–100) — not lie detection
           </div>
-          <div className="mono" style={{ fontSize: 20, fontWeight: 700, color: meta.color }}>
+          <div className="mono risk-score-value" style={{ color: meta.color }}>
             {score}
           </div>
         </div>
-        <span className="pill" style={{ borderColor: "rgba(255,255,255,0.16)" }}>
+        <span className="pill risk-pill">
           {meta.label}
         </span>
       </div>
@@ -50,4 +51,3 @@ export default function AuthenticityRiskPanel() {
     </div>
   );
 }
-

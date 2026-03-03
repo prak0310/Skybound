@@ -14,9 +14,12 @@ export default function IncidentCard() {
   const bestLoc = extraction?.location_candidates?.[0];
   const incidentType = extraction?.incident_type ?? "OTHER";
   const priority = extraction?.priority ?? "P3";
+  const victims = (extraction?.victims as Record<string, unknown> | undefined) || {};
+  const injuries = (victims.injuries as string | undefined) || (victims.condition as string | undefined) || "Unknown";
 
   const locText = bestLoc?.text || "—";
   const locConf = bestLoc ? fmtPct(bestLoc.confidence) : "—";
+  const priorityClass = priority.toLowerCase();
 
   const headerPills = useMemo(
     () => (
@@ -26,41 +29,39 @@ export default function IncidentCard() {
           <span className="mono">{incidentId ? incidentId.slice(0, 8) : "—"}</span>
         </span>
         <span className="pill">
-          <span className="muted">Type</span>
-          <span className="mono">{incidentType}</span>
-        </span>
-        <span className="pill">
-          <span className="muted">Priority</span>
-          <span className="mono">{priority}</span>
-        </span>
-        <span className="pill">
           <span className="muted">Stream</span>
           <span className="mono">{wsStatus}</span>
         </span>
       </div>
     ),
-    [incidentId, incidentType, priority, wsStatus],
+    [incidentId, wsStatus],
   );
 
   return (
-    <div className="card">
+    <div className={`card incident-card priority-${priorityClass}`}>
       <h3>Incident Card</h3>
       {headerPills}
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <div>
-          <div className="muted" style={{ fontSize: 12 }}>
-            Location (best candidate)
-          </div>
-          <div style={{ fontSize: 14 }}>{locText}</div>
+      <div className="incident-hero">
+        <span className={`incident-priority priority-${priorityClass}`}>{priority}</span>
+        <div className="incident-type">{incidentType.replaceAll("_", " ")}</div>
+      </div>
+      <div className="incident-critical-grid">
+        <div className="incident-critical-item">
+          <div className="incident-critical-label">Location</div>
+          <div className="incident-critical-value">{locText}</div>
+          <div className="incident-critical-meta mono">Confidence {locConf}</div>
         </div>
-        <div style={{ textAlign: "right" }}>
-          <div className="muted" style={{ fontSize: 12 }}>
-            Confidence
-          </div>
-          <div className="mono">{locConf}</div>
+        <div className="incident-critical-item">
+          <div className="incident-critical-label">Injuries</div>
+          <div className="incident-critical-value">{injuries}</div>
+          <div className="incident-critical-meta mono">Priority {priority}</div>
         </div>
+      </div>
+      <div className="row" style={{ justifyContent: "flex-end" }}>
+        <span className={`pill incident-priority-pill priority-${priorityClass}`}>
+          {priority === "P1" ? "Critical Response" : priority === "P2" ? "Urgent Response" : "Standard Response"}
+        </span>
       </div>
     </div>
   );
 }
-

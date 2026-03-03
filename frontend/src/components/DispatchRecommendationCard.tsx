@@ -1,14 +1,10 @@
 import { useAppStore } from "../api/store";
 
 export default function DispatchRecommendationCard() {
-  const incidentId = useAppStore((s) => s.incidentId);
-  const wsStatus = useAppStore((s) => s.wsStatus);
   const rec = useAppStore((s) => s.dispatchRec);
-  const dispatchAction = useAppStore((s) => s.dispatchAction);
 
   const units = rec?.units || [];
   const reasoning = rec?.reasoning || [];
-  const canAct = Boolean(incidentId) && wsStatus === "connected";
 
   return (
     <div className="card">
@@ -37,61 +33,8 @@ export default function DispatchRecommendationCard() {
               </li>
             ))}
           </ul>
-          <div className="row action-row" style={{ marginTop: 10 }}>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => dispatchAction("ACKNOWLEDGE")}
-              disabled={!canAct}
-              title={!canAct ? "Start a scenario first and keep it running" : undefined}
-            >
-              Acknowledge
-            </button>
-            <button
-              type="button"
-              className="btn primary"
-              onClick={() => dispatchAction("DISPATCH", { units })}
-              disabled={!canAct}
-              title={!canAct ? "Start a scenario first" : undefined}
-            >
-              Dispatch Units
-            </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => dispatchAction("MARK_VERIFIED")}
-              disabled={!canAct}
-              title={!canAct ? "Start a scenario first" : undefined}
-            >
-              Mark Verified
-            </button>
-            <button
-              type="button"
-              className="btn danger"
-              onClick={() => dispatchAction("MARK_SUSPICIOUS")}
-              disabled={!canAct}
-              title={!canAct ? "Start a scenario first" : undefined}
-            >
-              Mark Suspicious
-            </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => dispatchAction("RESOLVE")}
-              disabled={!canAct}
-              title={!canAct ? "Start a scenario first" : undefined}
-            >
-              Resolve
-            </button>
-          </div>
-          {!canAct && (
-            <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
-              Buttons require an active scenario (Start Scenario → keep connection open).
-            </p>
-          )}
         </>
       )}
     </div>
   );
 }
-
