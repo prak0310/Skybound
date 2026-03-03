@@ -85,6 +85,7 @@ type MicRuntime = {
 };
 
 let micRuntime: MicRuntime | undefined;
+let liveAnalyzeDebounceId: number | undefined;
 
 function float32ToBase64PCM(chunk: Float32Array): string {
   const pcm = new Int16Array(chunk.length);
@@ -152,6 +153,13 @@ async function stopMicCapture(): Promise<void> {
   micRuntime = undefined;
 }
 
+function clearLiveAnalyzeDebounce(): void {
+  if (liveAnalyzeDebounceId !== undefined) {
+    window.clearTimeout(liveAnalyzeDebounceId);
+    liveAnalyzeDebounceId = undefined;
+  }
+}
+
 export const useAppStore = create<State>((set, get) => ({
   scenario: "REAL",
   sensor_feed_available: true,
@@ -170,6 +178,7 @@ export const useAppStore = create<State>((set, get) => ({
   audit: [],
 
   start: async () => {
+    clearLiveAnalyzeDebounce();
     // Reset backend live-call AI state for a fresh incident.
     try {
       await apiJson("/api/live/reset", { method: "POST" });
@@ -202,6 +211,76 @@ export const useAppStore = create<State>((set, get) => ({
     });
 
     const ws = new WebSocket(transcriptionWsUrl());
+    let analyzeInFlight = false;
+    let pendingAnalyze: { transcriptFull: string; lastSegmentText: string } | null = null;
+
+    const applyLiveAnalysis = (res: LiveAnalysis) => {
+      set((s) => ({
+        extraction: res.extraction ?? s.extraction,
+        dispatchRec: res.dispatch_recommendation ?? s.dispatchRec,
+        authenticity: res.authenticity ?? s.authenticity,
+        questions: res.questions ?? s.questions,
+        cctv: res.cctv
+          ? {
+              triggered: res.cctv.triggered,
+              timeWindow: res.cctv.time_window,
+              nearby: res.cctv.nearby_cameras ?? [],
+              selectedCameraId: s.cctv.selectedCameraId,
+            }
+          : s.cctv,
+        corroboration: res.corroboration
+          ? { score: res.corroboration.score, signals: res.corroboration.signals }
+          : s.corroboration,
+      }));
+    };
+
+    const runAnalyze = async (transcriptFull: string, lastSegmentText: string) => {
+      const full = transcriptFull.trim();
+      if (!full) return;
+      if (analyzeInFlight) {
+        pendingAnalyze = { transcriptFull: full, lastSegmentText };
+        return;
+      }
+      analyzeInFlight = true;
+      try {
+        const res = await apiJson<LiveAnalysis>("/api/live/analyze", {
+          method: "POST",
+          body: JSON.stringify({
+            transcript_full: full,
+            last_segment_text: lastSegmentText,
+          }),
+        });
+        applyLiveAnalysis(res);
+      } catch (err) {
+        set((s) => ({
+          audit: [
+            ...s.audit,
+            {
+              timestamp: new Date().toISOString(),
+              actor: "SYSTEM",
+              event_type: "AI_ERROR",
+              details: { error: String(err) },
+            },
+          ],
+        }));
+      } finally {
+        analyzeInFlight = false;
+        const next = pendingAnalyze;
+        pendingAnalyze = null;
+        if (next) {
+          void runAnalyze(next.transcriptFull, next.lastSegmentText);
+        }
+      }
+    };
+
+    const scheduleAnalyze = (transcriptFull: string, lastSegmentText: string, debounceMs: number) => {
+      clearLiveAnalyzeDebounce();
+      liveAnalyzeDebounceId = window.setTimeout(() => {
+        liveAnalyzeDebounceId = undefined;
+        void runAnalyze(transcriptFull, lastSegmentText);
+      }, debounceMs);
+    };
+
     ws.onopen = () => {
       set({ wsStatus: "connected", transcriptionStartedAt: new Date().toISOString(), incidentId });
       ws.send(JSON.stringify({ type: "start" }));
@@ -224,10 +303,12 @@ export const useAppStore = create<State>((set, get) => ({
       });
     };
     ws.onclose = () => {
+      clearLiveAnalyzeDebounce();
       void stopMicCapture();
       set({ wsStatus: "disconnected", ws: undefined, liveTranscript: "", transcriptionStartedAt: undefined });
     };
     ws.onerror = () => {
+      clearLiveAnalyzeDebounce();
       void stopMicCapture();
       set({ wsStatus: "disconnected", ws: undefined, liveTranscript: "", transcriptionStartedAt: undefined });
     };
@@ -242,6 +323,15 @@ export const useAppStore = create<State>((set, get) => ({
       if (type === "transcription_delta") {
         const text = typeof msg.text === "string" ? msg.text : "";
         set({ liveTranscript: text });
+
+        if (text.trim().length >= 12) {
+          const finalized = get().transcript.map((seg) => seg.text).join("\n").trim();
+          const transcriptFull = [finalized, text.trim()].filter(Boolean).join("\n").trim();
+          if (transcriptFull) {
+            // Debounced partial analysis so location updates as caller speaks.
+            scheduleAnalyze(transcriptFull, text.trim(), 1200);
+          }
+        }
         return;
       }
       if (type === "transcription_completed") {
@@ -264,46 +354,8 @@ export const useAppStore = create<State>((set, get) => ({
           .join("\n")
           .trim();
         if (transcriptFull) {
-          void (async () => {
-            try {
-              const res = await apiJson<LiveAnalysis>("/api/live/analyze", {
-                method: "POST",
-                body: JSON.stringify({
-                  transcript_full: transcriptFull,
-                  last_segment_text: transcriptText,
-                }),
-              });
-              set((s) => ({
-                extraction: res.extraction ?? s.extraction,
-                dispatchRec: res.dispatch_recommendation ?? s.dispatchRec,
-                authenticity: res.authenticity ?? s.authenticity,
-                questions: res.questions ?? s.questions,
-                cctv: res.cctv
-                  ? {
-                      triggered: res.cctv.triggered,
-                      timeWindow: res.cctv.time_window,
-                      nearby: res.cctv.nearby_cameras ?? [],
-                      selectedCameraId: s.cctv.selectedCameraId,
-                    }
-                  : s.cctv,
-                corroboration: res.corroboration
-                  ? { score: res.corroboration.score, signals: res.corroboration.signals }
-                  : s.corroboration,
-              }));
-            } catch (err) {
-              set((s) => ({
-                audit: [
-                  ...s.audit,
-                  {
-                    timestamp: new Date().toISOString(),
-                    actor: "SYSTEM",
-                    event_type: "AI_ERROR",
-                    details: { error: String(err) },
-                  },
-                ],
-              }));
-            }
-          })();
+          clearLiveAnalyzeDebounce();
+          void runAnalyze(transcriptFull, transcriptText);
         }
         return;
       }
@@ -326,6 +378,7 @@ export const useAppStore = create<State>((set, get) => ({
   },
 
   stop: async () => {
+    clearLiveAnalyzeDebounce();
     const ws = get().ws;
     if (ws && ws.readyState === WebSocket.OPEN) {
       try {

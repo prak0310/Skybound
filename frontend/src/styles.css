@@ -402,6 +402,133 @@ a { color: inherit; text-decoration: none; }
   background: #000;
 }
 
+.incident-map-static {
+  position: relative;
+  overflow: hidden;
+  min-height: 360px;
+}
+
+.incident-map-synthetic {
+  background: #eef2f7;
+}
+
+.incident-map-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 360px;
+  object-fit: cover;
+}
+
+.incident-map-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.map-ring {
+  fill-opacity: 0.08;
+  stroke-width: 1.5;
+}
+
+.map-ring-red {
+  fill: rgba(239, 68, 68, 0.22);
+  stroke: rgba(239, 68, 68, 0.95);
+}
+
+.map-ring-orange {
+  fill: rgba(249, 115, 22, 0.14);
+  stroke: rgba(249, 115, 22, 0.9);
+}
+
+.map-center-pin {
+  fill: #fff;
+  stroke: rgba(12, 20, 36, 0.95);
+  stroke-width: 2;
+}
+
+.map-landmark-dot {
+  fill: #60a5fa;
+  stroke: #0f172a;
+  stroke-width: 1.5;
+}
+
+.map-landmark-label {
+  position: absolute;
+  max-width: 112px;
+  color: #1e293b;
+  background: rgba(248, 250, 252, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.5);
+  border-radius: 6px;
+  padding: 1px 5px;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.map-ring-legend {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  gap: 6px;
+}
+
+.ring-chip {
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  padding: 2px 7px;
+  font-size: 10px;
+  font-weight: 600;
+  backdrop-filter: blur(4px);
+}
+
+.ring-chip-red {
+  color: #fecaca;
+  background: rgba(127, 29, 29, 0.48);
+}
+
+.ring-chip-orange {
+  color: #ffedd5;
+  background: rgba(124, 45, 18, 0.48);
+}
+
+.map-synth-note {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  font-size: 10px;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.map-place-label {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  max-width: 62%;
+  color: #f8fafc;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .map-fallback {
   border-radius: 12px;
   border: 1px dashed var(--border);

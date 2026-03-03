@@ -39,6 +39,11 @@ from services.ai_extraction import extract_incident_information
 from services.ai_questions import generate_dispatcher_questions
 from services.cctv import select_cctv_media_by_location_and_time
 from services.transcript_postprocessing import postprocess_transcript_rows
+from services.map_preview import (
+    resolve_active_event_coords,
+    build_map_image_url,
+    build_nearby_landmarks,
+)
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -653,6 +658,39 @@ def nearby_cameras(
 
     out.sort(key=lambda r: r["distance_m"])
     return out[:12]
+
+
+@app.post("/api/maps/active-event-preview")
+def active_event_preview(body: dict[str, Any]) -> dict[str, Any]:
+    location_text = str(body.get("location_text") or "").strip()
+    lat_raw = body.get("lat")
+    lng_raw = body.get("lng")
+    lat = float(lat_raw) if isinstance(lat_raw, (int, float)) else None
+    lng = float(lng_raw) if isinstance(lng_raw, (int, float)) else None
+
+    resolved = resolve_active_event_coords(
+        location_text=location_text,
+        lat=lat,
+        lng=lng,
+        gazetteer=_LIVE_GAZETTEER,
+    )
+
+    out_lat = float(resolved["lat"])
+    out_lng = float(resolved["lng"])
+    image_url = build_map_image_url(lat=out_lat, lng=out_lng)
+    landmarks = build_nearby_landmarks(
+        center_lat=out_lat,
+        center_lng=out_lng,
+        gazetteer=_LIVE_GAZETTEER,
+        limit=6,
+    )
+    return {
+        "image_url": image_url,
+        "lat": out_lat,
+        "lng": out_lng,
+        "source": str(resolved.get("source") or "unknown"),
+        "landmarks": landmarks,
+    }
 
 
 @app.get("/api/media/{path:path}")
