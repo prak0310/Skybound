@@ -249,9 +249,8 @@ export default function MapOperationsPanel() {
         {!clementiMentioned ? (
           <div className="map-fallback">
             <span className="card-placeholder-icon">🗺️</span>
-            <p>Possible location: Clementi MRT.</p>
             <p className="muted" style={{ fontSize: 12 }}>
-              Map image will appear once caller mentions Clementi MRT.
+              Map image will appear once caller mentions loaction.
             </p>
           </div>
         ) : showExternalMap ? (
