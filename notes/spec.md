@@ -57,7 +57,7 @@ Bottom:
 ## Page 2: Incidents List
 Table: incident_id, time, location, type, priority, authenticity risk, status
 
-## Page 3: Settings / Simulator
+## Page 3: (Removed) Settings / Simulator
 - Pick scenario: Real / Prank / Spoof
 - Start/stop call
 - Inject message segments

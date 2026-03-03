@@ -1,7 +1,6 @@
 import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import DispatcherConsolePage from "./pages/DispatcherConsolePage";
 import IncidentsListPage from "./pages/IncidentsListPage";
-import SettingsSimulatorPage from "./pages/SettingsSimulatorPage";
 import LoginPage from "./pages/LoginPage";
 import SignInPage from "./pages/SignInPage";
 import { useAuth } from "./auth/AuthContext";
@@ -40,9 +39,6 @@ export default function App() {
             <NavLink to="/incidents" className={({ isActive }) => (isActive ? "active" : "")}>
               Incidents
             </NavLink>
-            <NavLink to="/settings" className={({ isActive }) => (isActive ? "active" : "")}>
-              Settings / Simulator
-            </NavLink>
             {!user ? (
               <NavLink to="/login" className={({ isActive }) => (isActive ? "active" : "")}>
                 Login
@@ -75,7 +71,7 @@ export default function App() {
         />
         <Route path="/home" element={<Navigate to="/" replace />} />
         <Route path="/incidents" element={<IncidentsListPage />} />
-        <Route path="/settings" element={<SettingsSimulatorPage />} />
+        <Route path="/settings" element={<Navigate to="/" replace />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signin" element={<SignInPage />} />
       </Routes>

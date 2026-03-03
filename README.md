@@ -35,7 +35,7 @@ Open `http://localhost:5173`.
 
 ## Demo flow
 
-1) Go to **Console** or **Settings / Simulator**
+1) Go to **Console**
 2) Click **Start Scenario** (REAL / PRANK / SPOOF)
 3) Watch live transcript + incremental extraction update every ~1–2s
 4) When **location confidence > 70%**, the **CCTV Panel** auto-populates nearby cameras and shows a playable mp4
