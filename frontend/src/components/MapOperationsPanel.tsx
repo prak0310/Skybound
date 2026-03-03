@@ -250,7 +250,7 @@ export default function MapOperationsPanel() {
           <div className="map-fallback">
             <span className="card-placeholder-icon">🗺️</span>
             <p className="muted" style={{ fontSize: 12 }}>
-              Map image will appear once caller mentions loaction.
+              Map image will appear once caller mentions location.
             </p>
           </div>
         ) : showExternalMap ? (
