@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
@@ -51,6 +52,10 @@ from services.map_preview import (
     build_map_image_url,
     build_nearby_landmarks,
 )
+from services.openai_map_image import (
+    generate_openai_map_image,
+    load_primary_style_reference_data_url,
+)
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -67,6 +72,11 @@ _LIVE_STATE: dict[str, Any] = {
     "last_result": None,
     "incident_id": None,
 }
+_CLEMENTI_MRT_RE = re.compile(
+    r"\b(?:clementi|klementi|clemanti|clem[ea]nti)\b(?:\s+|\W+)*(?:m\s*r\s*t|mrt)\b",
+    flags=re.IGNORECASE,
+)
+_OPENAI_MAP_CACHE: dict[str, str] = {}
 
 # ✅ ROOT ROUTE ADDED HERE
 @app.get("/")
@@ -458,6 +468,17 @@ async def live_analyze(
                 lng = p.lng
                 break
 
+    # Deterministic override for noisy ASR around Clementi MRT mentions.
+    if _CLEMENTI_MRT_RE.search(transcript_full):
+        loc_text = "Clementi MRT"
+        loc_conf = max(loc_conf, 0.96)
+        lat = 1.3151
+        lng = 103.7649
+        incident_state["location"] = {
+            "text": loc_text,
+            "confidence": loc_conf,
+        }
+
     # Time reference: use AI value or fallback to parsing "X mins ago" from transcript.
     tref = incident_state.get("time_reference") or {}
     if str(tref.get("type") or "").upper() == "UNKNOWN":
@@ -749,6 +770,94 @@ def active_event_preview(body: dict[str, Any]) -> dict[str, Any]:
         "source": str(resolved.get("source") or "unknown"),
         "landmarks": landmarks,
     }
+
+
+@app.post("/api/maps/active-event-openai-image")
+async def active_event_openai_image(body: dict[str, Any]) -> dict[str, Any]:
+    location_text = str(body.get("location_text") or "").strip()
+    lat_raw = body.get("lat")
+    lng_raw = body.get("lng")
+    lat = float(lat_raw) if isinstance(lat_raw, (int, float)) else None
+    lng = float(lng_raw) if isinstance(lng_raw, (int, float)) else None
+
+    resolved = resolve_active_event_coords(
+        location_text=location_text,
+        lat=lat,
+        lng=lng,
+        gazetteer=_LIVE_GAZETTEER,
+    )
+    out_lat = float(resolved["lat"])
+    out_lng = float(resolved["lng"])
+    landmarks = build_nearby_landmarks(
+        center_lat=out_lat,
+        center_lng=out_lng,
+        gazetteer=_LIVE_GAZETTEER,
+        limit=6,
+    )
+
+    key = f"{location_text.lower()}|{round(out_lat,4)}|{round(out_lng,4)}"
+    cached = _OPENAI_MAP_CACHE.get(key)
+    if cached:
+        return {
+            "image_url": cached,
+            "lat": out_lat,
+            "lng": out_lng,
+            "source": "openai-cache",
+            "error": "",
+        }
+
+    # User-requested mode: prefer local style reference image as immediate map visual.
+    style_ref = load_primary_style_reference_data_url()
+    if style_ref:
+        _OPENAI_MAP_CACHE[key] = style_ref
+        return {
+            "image_url": style_ref,
+            "lat": out_lat,
+            "lng": out_lng,
+            "source": "style-ref",
+            "error": "",
+        }
+
+    image_result = await generate_openai_map_image(
+        location_text=location_text or "Emergency location",
+        lat=out_lat,
+        lng=out_lng,
+        landmarks=[str(x.get("name") or "") for x in landmarks],
+    )
+    image_url = str(image_result.get("image_url") or "")
+    error = str(image_result.get("error") or "")
+    if image_url:
+        _OPENAI_MAP_CACHE[key] = image_url
+        return {
+            "image_url": image_url,
+            "lat": out_lat,
+            "lng": out_lng,
+            "source": "openai",
+            "error": "",
+        }
+
+    return {
+        "image_url": "",
+        "lat": out_lat,
+        "lng": out_lng,
+        "source": "unavailable",
+        "error": error,
+    }
+
+
+@app.get("/api/maps/style-ref/primary")
+def map_style_ref_primary() -> FileResponse:
+    ref_dir = DATA_DIR / "map_style_refs"
+    candidates = [
+        ref_dir / "map_ref_1.jpeg",
+        ref_dir / "map_ref_1.jpg",
+        ref_dir / "map_ref_1.png",
+        ref_dir / "map_ref_1.webp",
+    ]
+    for p in candidates:
+        if p.exists() and p.is_file():
+            return FileResponse(p)
+    raise HTTPException(status_code=404, detail="Primary style reference image not found")
 
 
 @app.get("/api/media/{path:path}")
