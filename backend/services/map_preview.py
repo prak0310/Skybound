@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 from difflib import SequenceMatcher
 from typing import Any
@@ -102,7 +103,20 @@ def resolve_active_event_coords(
 
 
 def build_map_image_url(*, lat: float, lng: float, width: int = 960, height: int = 560, zoom: int = 14) -> str:
+    """
+    Build a static map image URL for the Active Event Map.
+
+    If GOOGLE_MAPS_API_KEY is configured, use Google Static Maps; otherwise
+    fall back to OpenStreetMap tiles so the app still works without a key.
+    """
     center = f"{lat},{lng}"
+    api_key = os.getenv("GOOGLE_MAPS_API_KEY") or ""
+    if api_key:
+        return (
+            "https://maps.googleapis.com/maps/api/staticmap"
+            f"?center={center}&zoom={zoom}&size={width}x{height}&maptype=roadmap&key={api_key}"
+        )
+
     return (
         "https://staticmap.openstreetmap.de/staticmap.php"
         f"?center={center}&zoom={zoom}&size={width}x{height}&maptype=mapnik"

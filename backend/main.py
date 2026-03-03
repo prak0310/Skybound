@@ -7,9 +7,16 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
+# Load .env from project root (parent of backend/) so GOOGLE_MAPS_API_KEY etc. are set
+from dotenv import load_dotenv
+_load_env_path = Path(__file__).resolve().parent.parent / ".env"
+load_dotenv(_load_env_path)
+
+from urllib.request import Request, urlopen
+
 from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlmodel import Session, select
 import websockets
 from websockets.exceptions import ConnectionClosed
@@ -111,6 +118,10 @@ def get_current_user(user=Depends(verify_firebase_token)) -> dict[str, Any]:
 
 @app.get("/api/incidents")
 def list_incidents(session: Session = Depends(get_session)) -> list[Incident]:
+    """
+    Return all incidents, newest first, keeping priority in sync with
+    authenticity_risk_score for both simulator and live mic calls.
+    """
     incidents = session.exec(
         select(Incident).order_by(Incident.created_at.desc())
     ).all()
@@ -361,6 +372,28 @@ def live_start(session: Session = Depends(get_session)) -> dict[str, Any]:
     _LIVE_STATE["incident_id"] = inc.id
 
     return {"incident_id": inc.id}
+
+
+@app.post("/api/live/stop")
+def live_stop(session: Session = Depends(get_session)) -> dict[str, Any]:
+    """
+    Finalize the current live-call incident (if any) when the dispatcher ends
+    the mic session. We keep the Incident in the database but clear the
+    in-memory live state so the next call starts fresh.
+    """
+    live_id = _LIVE_STATE.get("incident_id")
+    if isinstance(live_id, str):
+        inc = session.get(Incident, live_id)
+        if inc and inc.status == IncidentStatus.NEW:
+            # Optionally mark as RESOLVED here; for now we leave status as-is so
+            # the dispatcher can still take actions after call ends.
+            session.add(inc)
+            session.commit()
+    _LIVE_STATE["incident_state"] = {}
+    _LIVE_STATE["last_analysis_at"] = None
+    _LIVE_STATE["last_result"] = None
+    _LIVE_STATE["incident_id"] = None
+    return {"ok": True}
 
 
 @app.post("/api/live/analyze")
@@ -660,6 +693,30 @@ def nearby_cameras(
     return out[:12]
 
 
+@app.get("/api/maps/static-image")
+def maps_static_image(
+    lat: float,
+    lng: float,
+    zoom: int = 14,
+    width: int = 960,
+    height: int = 560,
+) -> Response:
+    """
+    Proxy static map image from Google (or OSM) so the frontend loads it
+    from the same origin, avoiding referrer/CORS issues.
+    """
+    try:
+        url = build_map_image_url(lat=lat, lng=lng, width=width, height=height, zoom=zoom)
+        req = Request(url, headers={"User-Agent": "SignalSanctum/1.0"})
+        with urlopen(req, timeout=10) as resp:
+            body = resp.read()
+            content_type = resp.headers.get("Content-Type") or "image/png"
+        return Response(content=body, media_type=content_type)
+    except Exception as e:
+        logging.warning("Static map proxy failed: %s", e)
+        raise HTTPException(status_code=502, detail="Map image unavailable")
+
+
 @app.post("/api/maps/active-event-preview")
 def active_event_preview(body: dict[str, Any]) -> dict[str, Any]:
     location_text = str(body.get("location_text") or "").strip()
@@ -677,7 +734,8 @@ def active_event_preview(body: dict[str, Any]) -> dict[str, Any]:
 
     out_lat = float(resolved["lat"])
     out_lng = float(resolved["lng"])
-    image_url = build_map_image_url(lat=out_lat, lng=out_lng)
+    # Return same-origin proxy URL so the map image loads reliably (no referrer/CORS).
+    image_url = f"/api/maps/static-image?lat={out_lat}&lng={out_lng}&zoom=14&width=960&height=560"
     landmarks = build_nearby_landmarks(
         center_lat=out_lat,
         center_lng=out_lng,

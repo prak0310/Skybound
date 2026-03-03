@@ -68,7 +68,7 @@ def _uuid() -> str:
 
 class Incident(SQLModel, table=True):
     id: str = Field(default_factory=_uuid, primary_key=True)
-    created_at: datetime = Field(default_factory=lambda: datetime.utcnow())
+    created_at: datetime = Field(default_factory=lambda: datetime.now())
     status: IncidentStatus = Field(default=IncidentStatus.NEW)
 
     location_text: str = Field(default="")
@@ -120,7 +120,7 @@ class CallSession(SQLModel, table=True):
     caller_number: str = Field(index=True)
     caller_id_attestation: CallerIdAttestation = Field(default=CallerIdAttestation.UNKNOWN)
 
-    start_time: datetime = Field(default_factory=lambda: datetime.utcnow())
+    start_time: datetime = Field(default_factory=lambda: datetime.now())
     end_time: Optional[datetime] = Field(default=None)
     scenario: Scenario = Field(default=Scenario.REAL, index=True)
 
@@ -145,7 +145,7 @@ class CallerHistory(SQLModel, table=True):
     caller_number: str = Field(primary_key=True)
     total_calls: int = Field(default=0)
     suspicious_calls: int = Field(default=0)
-    last_call_time: datetime = Field(default_factory=lambda: datetime.utcnow())
+    last_call_time: datetime = Field(default_factory=lambda: datetime.now())
     notes: Optional[str] = Field(default=None)
 
 

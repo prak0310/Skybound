@@ -389,6 +389,11 @@ export const useAppStore = create<State>((set, get) => ({
       ws.close();
     }
     await stopMicCapture();
+    try {
+      await apiJson("/api/live/stop", { method: "POST" });
+    } catch {
+      // Ignore stop failures; incident is already persisted.
+    }
     set({ wsStatus: "disconnected", ws: undefined, liveTranscript: "", transcriptionStartedAt: undefined });
 
     const transcript = get().transcript;
