@@ -652,7 +652,8 @@ async def ws_transcription(ws: WebSocket) -> None:
                                             "rate": TRANSCRIBE_SAMPLE_RATE,
                                         },
                                         "transcription": {
-                                            "model": "gpt-4o-transcribe"
+                                            "model": "gpt-4o-transcribe",
+                                            "language": "en",
                                         },
                                         "turn_detection": {
                                             "type": "server_vad",
