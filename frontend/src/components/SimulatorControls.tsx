@@ -60,7 +60,7 @@ export default function SimulatorControls() {
             disabled={wsStatus !== "disconnected"}
             title={wsStatus !== "disconnected" ? "Stop current transcription first" : "Start live transcription"}
           >
-            Start
+            ACCEPT CALL
           </button>
           <button
             type="button"
@@ -69,7 +69,7 @@ export default function SimulatorControls() {
             disabled={wsStatus === "disconnected"}
             title={wsStatus === "disconnected" ? "No active transcription" : "Stop live transcription"}
           >
-            Stop
+            END CALL
           </button>
           <span className={`pill scenario-timer ${isTranscriptionActive ? "live" : "idle"}`}>
             <span className="muted">Duration</span>
