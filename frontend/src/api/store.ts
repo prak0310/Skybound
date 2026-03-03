@@ -1,9 +1,27 @@
 import { create } from "zustand";
-import type { CCTVNearbyCamera, IncidentRow, IncidentUpdate, Scenario, LiveAnalysis } from "../types/types";
+import type {
+  CCTVNearbyCamera,
+  IncidentRow,
+  IncidentUpdate,
+  Scenario,
+  LiveAnalysis,
+  TranscriptSegment,
+} from "../types/types";
 import { apiJson } from "./client";
 
 type AuditItem = NonNullable<IncidentUpdate["audit_event"]>;
 type WsStatus = "disconnected" | "connecting" | "connected";
+type TranscriptPostprocessItem = {
+  id: number;
+  speaker_role: "victim" | "dispatcher";
+  persona: string;
+  cleaned_text: string;
+  confidence: number;
+};
+type TranscriptPostprocessResponse = {
+  context_summary: string;
+  items: TranscriptPostprocessItem[];
+};
 
 type State = {
   scenario: Scenario;
@@ -18,7 +36,7 @@ type State = {
   wsStatus: WsStatus;
   transcriptionStartedAt?: string;
 
-  transcript: Array<{ t_offset_sec: number; text: string; ts_iso: string }>;
+  transcript: TranscriptSegment[];
   liveTranscript: string;
   extraction?: NonNullable<IncidentUpdate["extraction"]>;
   dispatchRec?: NonNullable<IncidentUpdate["dispatch_recommendation"]>;
@@ -300,11 +318,52 @@ export const useAppStore = create<State>((set, get) => ({
   stop: async () => {
     const ws = get().ws;
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "stop" }));
+      try {
+        ws.send(JSON.stringify({ type: "stop" }));
+      } catch {
+        // Ignore send failures while shutting down.
+      }
       ws.close();
     }
     await stopMicCapture();
     set({ wsStatus: "disconnected", ws: undefined, liveTranscript: "", transcriptionStartedAt: undefined });
+
+    const transcript = get().transcript;
+    if (transcript.length === 0) return;
+
+    try {
+      const cleaned = await apiJson<TranscriptPostprocessResponse>("/api/live/postprocess-transcript", {
+        method: "POST",
+        body: JSON.stringify({ conversation: transcript }),
+      });
+      if (!Array.isArray(cleaned.items) || cleaned.items.length === 0) return;
+
+      const byId = new Map(cleaned.items.map((item) => [item.id, item]));
+      const nextTranscript = transcript.map((seg, idx) => {
+        const row = byId.get(idx + 1);
+        if (!row) return seg;
+        return {
+          ...seg,
+          text: typeof row.cleaned_text === "string" && row.cleaned_text.trim() ? row.cleaned_text.trim() : seg.text,
+          speaker_role: row.speaker_role,
+          persona: row.persona,
+          confidence: Number.isFinite(row.confidence) ? row.confidence : undefined,
+        };
+      });
+      set({ transcript: nextTranscript });
+    } catch (err) {
+      set((s) => ({
+        audit: [
+          ...s.audit,
+          {
+            timestamp: new Date().toISOString(),
+            actor: "SYSTEM",
+            event_type: "POSTPROCESS_ERROR",
+            details: { error: String(err) },
+          },
+        ],
+      }));
+    }
   },
 
   sendControl: (msg) => {

@@ -23,6 +23,7 @@ export default function TranscriptPanel() {
               <div key={idx} style={{ padding: "6px 0", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 <div className="muted mono" style={{ fontSize: 12 }}>
                   +{seg.t_offset_sec}s • {formatClock(seg.ts_iso)}
+                  {seg.speaker_role ? ` • ${seg.speaker_role.toUpperCase()}` : ""}
                 </div>
                 <div style={{ lineHeight: 1.35 }}>{seg.text}</div>
               </div>

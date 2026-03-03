@@ -36,6 +36,7 @@ from services.extraction import Gazetteer, parse_minutes_ago
 from services.ai_extraction import extract_incident_information
 from services.ai_questions import generate_dispatcher_questions
 from services.cctv import select_cctv_media_by_location_and_time
+from services.transcript_postprocessing import postprocess_transcript_rows
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -482,6 +483,40 @@ async def live_analyze(
     }
     _LIVE_STATE["last_result"] = result
     return result
+
+
+@app.post("/api/live/postprocess-transcript")
+async def live_postprocess_transcript(body: dict[str, Any]) -> dict[str, Any]:
+    """
+    Clean transcript lines after call end and return per-line replacements.
+    """
+    conversation = body.get("conversation")
+    if not isinstance(conversation, list):
+        raise HTTPException(status_code=400, detail="conversation must be a list")
+
+    rows: list[dict[str, Any]] = []
+    for idx, raw_seg in enumerate(conversation, start=1):
+        if not isinstance(raw_seg, dict):
+            continue
+        text = str(raw_seg.get("text") or "").strip()
+        if not text:
+            continue
+
+        t_offset_sec = raw_seg.get("t_offset_sec")
+        ts_iso = raw_seg.get("ts_iso")
+        rows.append(
+            {
+                "id": idx,
+                "offset_s": int(t_offset_sec) if isinstance(t_offset_sec, (int, float)) else 0,
+                "time": str(ts_iso or ""),
+                "raw_text": text,
+            }
+        )
+
+    if not rows:
+        return {"context_summary": "", "items": []}
+
+    return await postprocess_transcript_rows(rows)
 
 
 @app.get("/api/cameras/nearby")

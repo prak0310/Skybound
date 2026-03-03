@@ -18,6 +18,15 @@ export type CCTVNearbyCamera = {
   video_path?: string;
 };
 
+export type TranscriptSegment = {
+  t_offset_sec: number;
+  text: string;
+  ts_iso: string;
+  speaker_role?: "victim" | "dispatcher";
+  persona?: string;
+  confidence?: number;
+};
+
 export type IncidentUpdate = {
   type: "incident_update";
   incident_id: string;
@@ -86,4 +95,3 @@ export type IncidentRow = {
   priority: Priority;
   authenticity_risk_score: number;
 };
-
